@@ -4172,7 +4172,8 @@
   "videolar": [
    "selin/3629/0"
   ],
-  "gizli": false,
-  "eklenme": "2026-10-31"
+  "gizli": true,
+  "eklenme": "2026-10-31",
+  "bitti": true
  }
 ]
