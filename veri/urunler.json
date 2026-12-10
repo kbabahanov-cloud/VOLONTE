@@ -1551,8 +1551,9 @@
   "videolar": [
    "selin/3459/0"
   ],
-  "gizli": false,
-  "eklenme": "2026-11-04"
+  "gizli": true,
+  "eklenme": "2026-11-04",
+  "bitti": true
  },
  {
   "kod": "3229",
@@ -1844,8 +1845,9 @@
   "videolar": [
    "selin/3284/0"
   ],
-  "gizli": false,
-  "eklenme": "2026-11-03"
+  "gizli": true,
+  "eklenme": "2026-11-03",
+  "bitti": true
  },
  {
   "kod": "3297",
@@ -3675,8 +3677,9 @@
   "videolar": [
    "selin/3618/1"
   ],
-  "gizli": false,
-  "eklenme": "2026-10-30"
+  "gizli": true,
+  "eklenme": "2026-10-30",
+  "bitti": true
  },
  {
   "kod": "3593",
