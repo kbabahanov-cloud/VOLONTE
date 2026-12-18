@@ -2482,8 +2482,9 @@
   "videolar": [
    "selin/3419/0"
   ],
-  "gizli": false,
-  "eklenme": "2026-11-02"
+  "gizli": true,
+  "eklenme": "2026-11-02",
+  "bitti": true
  },
  {
   "kod": "3422",
@@ -3320,9 +3321,8 @@
   "videolar": [
    "selin/3581/0"
   ],
-  "gizli": true,
-  "eklenme": "2026-10-30",
-  "bitti": true
+  "gizli": false,
+  "eklenme": "2026-10-30"
  },
  {
   "kod": "3573",
