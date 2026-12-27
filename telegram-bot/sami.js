@@ -5,7 +5,7 @@
 // sadece okur; bu bot da sadece Sami'nin deposunu okur ve raporlar.
 //
 // Görevleri:
-//  - Stok bitince ekibe soru (🔁 Repete / 🗑 Sil / ⏳ Beklesin) — Kemal'den devraldı ("sami:aktif").
+//  - Stok bitince ekibe soru (🔁 Repete / ⏳ Beklesin; 13 Kasım: "Sil" yok) — Kemal'den devraldı ("sami:aktif").
 //  - /stok, /stok 3194
 //  - Kanalı izler: her paylaşımı, o andaki stok ve fiyatla kaydeder (kontrol için).
 //  - Her sabah 09:05 "Venom Ekip" grubuna rapor: köprü, biten/gelen/fiyatı değişen modeller, kontroller
@@ -14,19 +14,38 @@
 // Ayarlar: BOT_TOKEN, WEBHOOK_SECRET (secret) · ALLOWED_IDS, EKIP_IDS, SELF_URL, GITHUB_REPO (düz metin) ·
 // KAYIT (ortak KV, okuma + birkaç kayıt) · STOK (Kemal'in betiğindeki StokDO).
 
+import { kitapOku } from "./kitap.js";
+import { defterTg, defterKarar, defterIs, defterGelen } from "./is-defteri.js";
+import { acikSessizlik } from "./magaza-saat.js";
+import { durdurulduMu } from "./durdurma.js";
+import { patronaGider, venomaAktar, venomCevabi, sahteDugme, sahteMesaj, elemanYolu, elemanFormYolu, sahteElemanDugme, sahteElemanMesaj } from "./tek-kapi.js";
 import { kodBul } from "./ortak.js";
 import { siteVerisi } from "./depo-oku.js";
 import { siteHaftalik, siteDenemesi } from "./site-ozet.js";
-import { gunDokumu, raporTekrar } from "./gun-dokum.js";
+import { gunDokumu, raporTekrar, cariDokumu } from "./gun-dokum.js";
 import { paylasimTakip } from "./paylasim-takip.js";
 import { indirimliMi } from "./stok.js";
-import { kisiler, tarihYaz, stokIste, stokSorulariGonder, stokKarari, stokGoster } from "./stokbot.js";
+import { kisiler, tarihYaz, stokIste, stokSorulariGonder, stokKarari, stokGoster, kisiAdi } from "./stokbot.js";
 import { grubaGonder, grupUyeligi, raporuBirak, birikimSuzgeci, birikimAdimi, patronDenemesi } from "./venom.js";
 import { hizmetHesabi, tabloKimligi, sayfaHazirla, sayfayaYaz } from "./google.js";
-import { beyinCevapla, beyinDenemesi } from "./sami-beyin.js";
+import { beyinCevapla, beyinDenemesi, yaziYorumla } from "./sami-beyin.js";
+import { kagitAcik } from "./gorev-kagidi.js";
 import { stokSorguMesaji, stokSorguDugmesi, stokSorguTakip, stokYetkiKomutu, stokYetkiDugmesi, sorgularKomutu, brSayKomutu } from "./stoksorgu.js";
-import { mutabakatKomutu, mutabakatDugmesi, mutabakatFarkMesaji, mutabakatAdimi } from "./mutabakat.js";
-import { fabrikaAdimi, eksikKomutu, fabrikaCevabi, fabrikaDugmesi, yabanciMesaji, siparisDugmesi, kararDugmesi, repeteMetni, siparisTakip, fabrikaDenemesi, fabrikaKisisiMi } from "./fabrika.js";
+import { mutabakatKomutu, mutabakatDugmesi, mutabakatFarkMesaji, mutabakatAdimi, odemeMesaji, bakiyeKomutu, isOzetiKomutu, isOzetiDugmesi, adetKomutu, adetDugmesi, nuriStokKomutu } from "./mutabakat.js";
+import { borcLimitKomutu } from "./cari-takip.js";
+import { patronMu, geriKuyrugu } from "./sil.js";
+import { guvenliGonder } from "./tg-guvenli.js";
+import { kartKapisi } from "./kart-kapisi.js"; // 16 Kasım: tek kapı (kural 86)
+import { ciroKomutu } from "./ciro.js";
+import { venomGidenAdimi } from "./venom-kopru.js";
+import { gorevDugmesi, gorevAciklamaMesaji } from "./venom-gorev.js";
+import { rkDugme, rkYazi, rkHemraYazi, repeteKartAdimi, TEST_RESIM_YOLU } from "./repete-kart.js"; // 11 Kasım: repete kartı (önce deneme yolunda)
+import { testResimBayt } from "./repete-test-resim.js";
+import { kartIzle, kartBasildi, kartTakipAdimi, acikAyniKart } from "./kart-takip.js"; // 11 Kasım (kural 54): kart takibi
+import { hemraDugmesi } from "./venom-ekip.js";
+import { kartTekrarAdimi, kartTamamlaAdimi, kartIletAdimi, kisiKontrolAdimi, GUNCEL } from "./kart-tekrar.js";
+import { islemlerAdimi } from "./fabrika.js";
+import { fabrikaAdimi, eksikKomutu, fabrikaCevabi, fabrikaDugmesi, yabanciMesaji, siparisDugmesi, kararDugmesi, repeteMetni, siparisTakip, fabrikaDenemesi, fabrikaKisisiMi, aramaNotuMesaji, fiyatKisisiMi, fiyatCevabi, fabrikaYaziMesaji, fabrikaSesMesaji, zincirDugmesi, fabrikaZincirAdimi, teyitDugmesi } from "./fabrika.js";
 
 const SAAT_FARKI = 3 * 3600;
 const GUNCELLEMELER = ["message", "callback_query", "my_chat_member", "channel_post"];
@@ -38,10 +57,42 @@ const yoneticiMi = (id, env) => kimlikler(env.ALLOWED_IDS).includes(String(id));
 const izinli = (id, env) => kisiler(env).includes(String(id));
 
 async function tg(env, metod, govde) {
-  const r = await fetch(`https://api.telegram.org/bot${String(env.BOT_TOKEN || "").trim()}/${metod}`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(govde),
-  });
-  return r.json();
+  if (govde && venomCevabi(metod, govde)) return govde.text ? venomaAktar(env, "sami", "sendMessage", { chat_id: env.MURAT_ID, text: `ℹ️ ${govde.text}` }) : { ok: true, result: true };
+  if (govde && (await patronaGider(env, govde.chat_id))) { const r = await venomaAktar(env, "sami", metod, govde, (m, g) => tgGercek(env, m, g)); await defterTg(env, "sami", metod, govde, r); return r; }
+  // 16 Kasım (Patron, kural 86 — TEK KAPI): ekibe / fabrikaya giden HER kart defterle karşılaştırılır; aynı kişi + model + konu için
+  // açık kart varsa yeni kart gitmez (tek hatırlatma satırı), kapanmışsa hiçbir şey gitmez. Bu işlev Sami'nin TEK gönderim yoludur.
+  const kapi = await kartKapisi(env, metod, govde, (m, g) => tgGercek(env, m, g));
+  if (kapi) return kapi;
+  // 13 Kasım (Patron, kural 39 — TEKRAR SORU YASAĞI): bu kişide AYNI kart açıkken ikinci kez gönderilmez; açık kart geçerlidir
+  const acikMesaj = await acikAyniKart(env, metod, govde);
+  if (acikMesaj) return { ok: true, tekrar: true, result: { message_id: acikMesaj, chat: { id: govde.chat_id } } };
+  const r = await tgGercek(env, metod, govde);
+  await kartIzle(env, metod, govde, r); // 11 Kasım (kural 54): elemana giden her kart takip edilir (basılmazsa hatırlatma → Venom)
+  await defterTg(env, "sami", metod, govde, r); // 9 Kasım: iş defteri (Venom her şeyi bilir)
+  await gercekKanit(env, metod, govde, r);
+  return r;
+}
+// 10 Kasım (kanıtsız tamam yok): GERÇEK eksik listesi zincirinde telefona giden mesajın Telegram'ın döndürdüğü hali → StokDO "kanit:gercek:<gün>"
+// (deneme 🧪 ayrı: sami:kanit). Sadece kart / liste / teyit mesajları.
+async function gercekKanit(env, metod, govde, r) {
+  try {
+    if (!r || !r.ok || !govde || typeof govde !== "object" || govde instanceof FormData || !/^(send|edit|copy)/.test(metod)) return;
+    const m = r.result && typeof r.result === "object" ? r.result : null;
+    const yazi = String((m && (m.caption || m.text)) || govde.caption || govde.text || "");
+    if (!yazi || /🧪 DENEME/.test(yazi)) return;
+    if (!(govde.reply_markup || /LİSTESİ|Gidecek liste|Göndereyim mi|Şunu anladım|fabrikaya gönderildi|Kaydedildi|kaydedildi|Hemra onayladı|Onaylandı/.test(yazi))) return;
+    const k = `kanit:gercek:${gunAnahtari(Math.floor(Date.now() / 1000))}`;
+    const l = JSON.parse((await stokIste(env, "/ayar-oku", { k })).v || "[]");
+    const dg = (rm) => ((rm && rm.inline_keyboard) || []).map((s) => s.map((b) => b.text));
+    l.push({ zaman: Math.floor(Date.now() / 1000), metod, chat: String(govde.chat_id), mesaj: (m && m.message_id) || govde.message_id || null, resim: Boolean(m && (m.photo || m.video)) || /copy|Photo/.test(metod), yazi: yazi.slice(0, 700), dugmeler: dg(m && m.reply_markup) .length ? dg(m.reply_markup) : dg(govde.reply_markup) });
+    await stokIste(env, "/ayar-yaz", { k, v: JSON.stringify(l.slice(-400)) });
+  } catch { /* kanıt yazılamazsa iş durmaz */ }
+}
+// 18 Kasım (kural 100, ELEMAN KAPISI — KAPALI): en alt gönderim. Kapı bir eleman için açıksa çağrı aynı içerikle Venom'dan gider; değilse buradan.
+const tgHam = async (env, m, g) => { const r = await fetch(`https://api.telegram.org/bot${String(env.BOT_TOKEN || "").trim()}/${m}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(g) }); return r.json().catch(() => ({ ok: false, description: `HTTP ${r.status}` })); };
+async function tgGercek(env, metod, govde) {
+  // 10 Kasım (ACİL): her gönderim doğrulanır, sınır aşımı kısaltılır, hata bir kez düzeltilip denenir, olmazsa "sami:tgHatalar"
+  return guvenliGonder(env, "sami", async (m, g) => (await elemanYolu(env, "sami", m, g, (mm, gg) => tgHam(env, mm, gg))) || tgHam(env, m, g), metod, govde);
 }
 
 function gizliEsit(a, b) {
@@ -50,6 +101,15 @@ function gizliEsit(a, b) {
   for (let i = 0; i < a.length; i++) f |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return f === 0;
 }
+
+// TEK KAPI (5 Kasım): Venom'dan Sami düğmesi (sami-giris.js "VenomKapisi")
+export const samiGonder = (env, metod, govde) => tg(env, metod, govde); // 16 Kasım: testler için Sami'nin TEK gönderim yolu (tek kapı dahil)
+export async function venomDugme(env, data, rid, kisi = null) { await guncelleme(kisi ? sahteElemanDugme(data, kisi) : sahteDugme(env, data, rid), env); return true; } // kisi: eleman kapısı (kural 100) — "eleman bastı"
+// 16 Kasım (denetim, kural 43): "hepsini durdur" sonrası Venom'un anında çağırdığı adımlar da durur (zamanlı işlerle aynı kontrol)
+export async function repeteAdim(env) { if (await durdurulduMu(env, "sami")) return false; await repeteKartAdimi(env, Math.floor(Date.now() / 1000), tg); return true; } // 11 Kasım: Venom → hemen (5 dk bekleme yok)
+export async function islemAdim(env) { if (await durdurulduMu(env, "sami")) return false; await islemlerAdimi(env, Math.floor(Date.now() / 1000), tg); return true; } // 17 Kasım: Venom'un "mutabakatı getir" işi beklemeden
+export async function gidenAdim(env) { if (await durdurulduMu(env, "sami")) return false; await venomGidenAdimi(env, Math.floor(Date.now() / 1000), tg); return true; } // 11 Kasım: "Merdan'a söyle" → kart HEMEN (5 dk bekleme yok)
+export async function venomMesaj(env, metin, kisi = null) { await guncelleme(kisi ? sahteElemanMesaj(metin, kisi) : sahteMesaj(env, metin), env); return true; } // kisi: eleman kapısı — "eleman yazdı"
 
 export default {
   async fetch(istek, env) {
@@ -61,24 +121,37 @@ export default {
       await guncelleme(u, env);
       return new Response("ok");
     }
+    if (istek.method === "GET" && url.pathname === TEST_RESIM_YOLU) return new Response(testResimBayt(), { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" } }); // deneme repete kartının yer tutucu resmi
     return new Response("Sayım Sami çalışıyor (sadece okur).");
   },
   async scheduled(olay, env) {
     if (!env.STOK) return;
     const simdi = Math.floor(Date.now() / 1000);
+    try { await kitapOku(env, "sami"); } catch { /* 13 Kasım (kural 37): bot her çalışmada kitabın güncel sürümünü okur (ofis "kitap sürümü") */ }
     if (env.BOT_TOKEN) try { await patronDenemesi(env, "Sami", tg); } catch { /* */ }
     if (env.BOT_TOKEN) try { await birikimAdimi(env, "sami", simdi, tg); } catch { /* bir sonraki çalışmada */ }
+    try { if (await kagitAcik(env, "sami", "kisiKontrol")) await kisiKontrolAdimi(env, "sami", tg); } catch { /* 9 Kasım: kişi /start kontrolü */ }
+    if (env.BOT_TOKEN) try { if (await kagitAcik(env, "sami", "kartIlet")) await kartIletAdimi(env, "sami", tg); } catch { /* 9 Kasım: Hemra'nın seçtiği kişiye kart */ }
+    if (env.BOT_TOKEN) try { if (await kagitAcik(env, "sami", "kartTamamla")) await kartTamamlaAdimi(env, "sami", tg, simdi); } catch { /* 10 Kasım: yarım giden kartları tamamla (bir kerelik) */ }
+    if (env.BOT_TOKEN) try { if (await kagitAcik(env, "sami", "kartTekrar")) await kartTekrarAdimi(env, "sami", tg, simdi); } catch { /* 9 Kasım: onay merdiveni (görev kartları dahil) */ }
+    if (await durdurulduMu(env, "sami")) return; // 6 Kasım: durduruldu → zamanlı işler (mesaj/yazma) bekler
     // Bot anahtarı yokken (BotFather adımı bekliyor) Telegram işleri yapılmaz; sabah raporu ve kontroller
     // yine hazırlanır ve ortak hafızaya bırakılır (toplu rapora girer).
     const fabrika = (e, t) => fabrikaAdimi(e, t, tg);
     const siparis = (e, t) => siparisTakip(e, t, tg);
+    const repeteKart = (e, t) => repeteKartAdimi(e, t, tg);
+    const kartTakip = (e, t) => kartTakipAdimi(e, t, tg); // 11 Kasım (kural 54): 30 dk hatırlatma, 1 saat → Venom // 11 Kasım: repete kartı — Patron kararı, hatırlatma, teslim günü, mal geldi
+    const zincir = (e, t) => fabrikaZincirAdimi(e, t, tg); // 10 Kasım: Patron kararı, toplu cevap, Sinem 18:00 özeti, bir kerelik işler
     const beyinDeneme = (e, t) => beyinDenemesi(e, t, tg);
-    const stokSorgu = (e, t) => stokSorguTakip(e, t, tg);
-    const dokum = async (e) => { await gunDokumu(e); await raporTekrar(e, tg); };
-    const paylasilmamis = (e, t) => paylasimTakip(e, t, tg);
-    const mutabakat = (e, t) => mutabakatAdimi(e, t, tg);
-    const siteOzet = async (e, t) => { await siteDenemesi(e); await siteHaftalik(e, t, tg, String(e.MURAT_ID || "").split(",")[0].trim()); };
-    const isler = env.BOT_TOKEN ? { webhookKur, sorular, sabahRaporu, stokTablosu, harcamaTablosu, fabrika, siparis, beyinDeneme, stokSorgu, siteOzet, dokum, paylasilmamis, mutabakat } : { sabahRaporu, stokTablosu, harcamaTablosu };
+    const stokSorgu = async (e, t) => { if (await kagitAcik(e, "sami", "stokSorgu")) await stokSorguTakip(e, t, tg); };
+    const dokum = async (e) => { await gunDokumu(e); await raporTekrar(e, tg); await cariDokumu(e, tg); };
+    const paylasilmamis = async (e, t) => { if (await kagitAcik(e, "sami", "paylasimTakip")) await paylasimTakip(e, t, tg); };
+    const mutabakat = async (e, t) => { if (await kagitAcik(e, "sami", "mutabakat")) await mutabakatAdimi(e, t, tg); };
+    const venomGiden = (e, t) => venomGidenAdimi(e, t, tg); // Venom'un onaylanan dış mesajları (3 Kasım)
+    const siteOzet = async (e, t) => { await siteDenemesi(e); if (await kagitAcik(e, "sami", "siteHaftalik")) await siteHaftalik(e, t, tg, String(e.MURAT_ID || "").split(",")[0].trim()); };
+    const siteBakis = (e, t) => siteBakisYaz(e, t); // 9 Kasım: repete raporu için model başına sitede bakılma (günde bir)
+    const satisKontrol = (e, t) => satisSayimKontrol(e, t); // 10 Kasım (Patron): ofis ile Sami'nin satış sayısı her gün karşılaştırılır
+    const isler = env.BOT_TOKEN ? { webhookKur, repeteKart, kartTakip, satisKontrol, sorular, sabahRaporu, stokTablosu, harcamaTablosu, fabrika, siparis, zincir, beyinDeneme, stokSorgu, siteOzet, siteBakis, dokum, paylasilmamis, mutabakat, venomGiden } : { sabahRaporu, stokTablosu, harcamaTablosu };
     for (const [ad, f] of Object.entries(isler)) {
       try {
         await f(env, simdi);
@@ -90,6 +163,19 @@ export default {
     }
   },
 };
+
+// 9 Kasım (Patron, repete raporu): son 14 günde sitede model sayfasına bakılma sayısı → Sami'nin deposu "site:modelBakis" (günde bir).
+// Site sayımı gizlilik dostudur (IP/çerez yok); burada sadece model kodu → sayı.
+export async function siteBakisYaz(env, simdi) {
+  if (!env.SITE_IC || !env.STOK) return;
+  const gun = gunAnahtari(simdi);
+  const eski = (await stokIste(env, "/ayar-oku", { k: "site:modelBakis" }).catch(() => ({}))).v;
+  if (eski && JSON.parse(eski).gun === gun) return;
+  const l = await env.SITE_IC.ozet(gunAnahtari(simdi - 14 * 86400), gun).catch(() => null);
+  if (!Array.isArray(l)) return;
+  const modeller = Object.fromEntries(l.filter((x) => x.tur === "model").map((x) => [String(x.anahtar), Number(x.n) || 0]));
+  await stokIste(env, "/ayar-yaz", { k: "site:modelBakis", v: JSON.stringify({ gun, gunSayisi: 14, modeller }) });
+}
 
 async function webhookKur(env) {
   if (!env.SELF_URL) return;
@@ -106,19 +192,32 @@ async function webhookKur(env) {
 }
 
 async function sorular(env, simdi) {
+  if (!(await kagitAcik(env, "sami", "stokSorulari"))) return; // 10 Kasım görev kâğıdı
   const s = saat(simdi);
   if (s < 8 || s >= 21) return; // gece soru yok
   await stokSorulariGonder(env, simdi, tg);
 }
 
 export async function guncelleme(u, env) {
+  if (u.message) await defterGelen(env, "sami", u.message); // 18 Kasım (kural 98): yazıyla gelen her mesaj da tek deftere (sadece kayıt)
   if (u.callback_query) {
     const cq = u.callback_query;
+    await defterKarar(env, "sami", cq); // 9 Kasım: iş defteri
+    if (cq.message && cq.message.chat) await kartBasildi(env, cq.message.chat.id, cq.message.message_id); // 11 Kasım (kural 54): asıl kanıt = basış
     const simdiD = Math.floor(Date.now() / 1000);
     // Fabrika düğmeleri: fabrika kişileri de basabilir (sadece bunlar)
+    if (cq.data === GUNCEL) return tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "⏩ Güncel kart aşağıda" });
+    if (cq.data === "gz:-") return tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "Bu kart sadece görüntü; düğmeleri basılamaz." }); // 13 Kasım: gösterilen kart kopyası
     if (String(cq.data || "").startsWith("fc:")) return siparisDugmesi(env, cq, tg, simdiD, izinli(cq.from.id, env) || (await fabrikaKisisiMi(env, cq.from.id)));
     if (String(cq.data || "").startsWith("fk:")) return kararDugmesi(env, cq, tg, simdiD);
+    if (/^f[oh]:/.test(String(cq.data || ""))) return zincirDugmesi(env, cq, tg, simdiD); // 10 Kasım: Fuat onayı / Hemra önerisi
+    if (String(cq.data || "").startsWith("ft:")) return teyitDugmesi(env, cq, tg); // 10 Kasım: "Şunu anladım … Doğru mu?" (yazan kişi; içeride kontrol)
     if (String(cq.data || "").startsWith("mt:")) return mutabakatDugmesi(env, cq, tg, simdiD); // Patron ve Fuat (yetki içeride)
+    if (String(cq.data || "").startsWith("oz:")) return isOzetiDugmesi(env, cq, tg, simdiD); // Fuat'a iş özeti (sadece Patron)
+    if (String(cq.data || "").startsWith("ad:")) return adetDugmesi(env, cq, tg, simdiD); // Fuat'a adet listesi (sadece Patron)
+    if (String(cq.data || "").startsWith("rk:")) return rkDugme(env, cq, tg, simdiD); // 11 Kasım: repete kartı (Hemra / Fuat; yetki içeride)
+    if (/^v[gd]:/.test(String(cq.data || ""))) return gorevDugmesi(env, cq, tg);
+    if (/^hl:/.test(String(cq.data || ""))) return hemraDugmesi(env, cq, tg); // 9 Kasım: Hemra'nın toplu listesi // 9 Kasım: Venom görev kartı (Hemra / Merdan)
     if (!izinli(cq.from.id, env)) return tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "Yetkiniz yok." });
     if (String(cq.data || "").startsWith("sz:")) return stokKarari(cq, env, tg);
     if (String(cq.data || "").startsWith("sq:")) return stokSorguDugmesi(env, cq, tg, simdiD);
@@ -130,18 +229,36 @@ export async function guncelleme(u, env) {
   if (u.channel_post) return kanalPaylasimi(u.channel_post, env);
   const m = u.message;
   if (!m || !m.from || m.chat.type !== "private") return;
+  await kartBasildi(env, m.chat.id); // 11 Kasım (kural 54): kişi yazdı → kartını gördü
+  if (await odemeMesaji(env, m, tg, Math.floor(Date.now() / 1000))) return; // Patron: /odeme + dekont (sadece Patron)
+  if (await fiyatKisisiMi(env, m.from.id)) return fiyatCevabi(env, m, tg); // 9 Kasım: Janet — SADECE fiyat, başka hiçbir şey
+  if (await rkYazi(env, m, tg, Math.floor(Date.now() / 1000))) return; // 11 Kasım: Fuat "3419 onaylıyorum 10 gün" / "yapamam …" (repete kartı)
+  if (await rkHemraYazi(env, m, tg, Math.floor(Date.now() / 1000))) return; // 11 Kasım: Hemra "3419 repete tekrar aç" / repete dağılımı yazısı
+  if (await gorevAciklamaMesaji(env, m, tg)) return; // 9 Kasım: Venom görevi — ✏️ açıklama
   if (!izinli(m.from.id, env)) {
     if (await mutabakatFarkMesaji(env, m, tg, Math.floor(Date.now() / 1000))) return; // Fuat: mutabakat farkı açıklaması
+    if (/^\/stok(@\w+)?\b/i.test(String(m.text || "").trim()) && !(await kagitAcik(env, "sami", "stokSorgu")) && (await fabrikaKisisiMi(env, m.from.id))) return tg(env, "sendMessage", { chat_id: m.chat.id, text: "Stok bilgisi fabrikaya verilmiyor." }); // 10 Kasım görev kâğıdı
     if (await stokSorguMesaji(env, m, tg, Math.floor(Date.now() / 1000))) return; // Fuat/Nuri: Black Rose stok sorgusu (Hemra onaylı)
+    if (await fabrikaSesMesaji(env, m, tg, Math.floor(Date.now() / 1000))) return; // 10 Kasım: Sinem sesli mesaj ("3394 bitti")
+    if (await fabrikaYaziMesaji(env, m, tg, Math.floor(Date.now() / 1000))) return; // 10 Kasım: "3394 bitti / az kaldı / 5 gün", "hepsi 5 gün", ✏️ tarih
     return yabanciMesaji(env, m, tg); // fabrika kişisi ya da /start → Murat'a sorulur
   }
-  if (await fabrikaCevabi(env, m, tg, Math.floor(Date.now() / 1000))) return; // Hemra'nın eksik listesi
+  if (await aramaNotuMesaji(env, m, tg)) return; // 9 Kasım: "📞 Aradım, şu cevap geldi"
+  if (await fabrikaYaziMesaji(env, m, tg, Math.floor(Date.now() / 1000))) return; // 10 Kasım: 📦 gelen adet (Aziz/Merdan), ✏️ tarih
+  if (await fabrikaCevabi(env, m, tg, Math.floor(Date.now() / 1000), { yorumla: yaziYorumla })) return; // Hemra'nın eksik listesi; Aziz/Merdan kendi kartı (teyitli)
   if (await repeteMetni(env, m, tg, Math.floor(Date.now() / 1000))) return; // "3394 repete geldi …"
   const komut = (m.text || "").trim().split(/[\s@]/)[0].toLowerCase();
   if (komut === "/stok") return stokGoster(m, env, tg);
   if (komut === "/tablo") return tabloKomutu(m, env);
   if (komut === "/stokyetki") return stokYetkiKomutu(env, m, tg);
   if (komut === "/mutabakat") return mutabakatKomutu(env, m, tg, Math.floor(Date.now() / 1000));
+  if (komut === "/ciro") return ciroKomutu(env, m, tg);
+  if (komut === "/geri") return geriKomutu(env, m, tg, Math.floor(Date.now() / 1000));
+  if (komut === "/nuristok") return nuriStokKomutu(env, m, tg, Math.floor(Date.now() / 1000));
+  if (komut === "/adet") return adetKomutu(env, m, tg, Math.floor(Date.now() / 1000));
+  if (komut === "/isozeti") return isOzetiKomutu(env, m, tg, Math.floor(Date.now() / 1000));
+  if (komut === "/bakiye") return bakiyeKomutu(env, m, tg, Math.floor(Date.now() / 1000));
+  if (komut === "/borclimit") return borcLimitKomutu(env, m, tg, Math.floor(Date.now() / 1000));
   if (komut === "/brsay") return brSayKomutu(env, m, tg);
   if (komut === "/sorgular") return sorgularKomutu(env, m, tg, Math.floor(Date.now() / 1000));
   if (komut === "/eksik") return eksikKomutu(env, m, tg, Math.floor(Date.now() / 1000));
@@ -152,10 +269,39 @@ export async function guncelleme(u, env) {
     "📦 Ben Sayım Sami. Vegawin stoklarını okurum (hiçbir şeyi değiştirmem).",
     "/stok — köprünün durumu",
     "/stok 3194 — o modelin adedi, fiyatı ve durumu",
-    "Stok bitince 🔁 Repete / 🗑 Sil / ⏳ Beklesin sorusunu ben sorarım. Her sabah 09:05'te Venom Ekip grubuna rapor veririm.",
+    "Stok bitince 🔁 Repete / ⏳ Beklesin sorusunu ben sorarım (silme sadece Patron ve Venom'dadır). Her sabah 09:05'te Venom Ekip grubuna rapor veririm.",
     "Stok tablosunu (Google Sheets) 5 dakikada bir güncellerim. /tablo — tablo durumu (yönetici).",
     "Bana normal cümleyle de yazabilirsiniz: \"3596'dan kaç tane kaldı?\", \"bugün en çok ne sattı?\", \"Hemra listeyi onayladı mı?\"",
   ].join("\n") });
+}
+
+// 10 Kasım (Patron): OFİS ve SAMİ satış sayısı AYNI kaynaktan (StokDO /satis-sayim). Kalıcı kontrol: ofisin gösterdiği sayı (sayfa açıldıkça
+// KV "ofis:satisGosterilen:<gün>") Sami'nin sayımıyla karşılaştırılır; ofis değeri taze (≤10 dk) iken İKİ ardışık kontrolde fark varsa Venom'a hata.
+export async function satisSayimKontrol(env, simdi) {
+  const g = gunAnahtari(simdi);
+  const ofis = await env.KAYIT.get(`ofis:satisGosterilen:${g}`, "json").catch(() => null);
+  if (!ofis || simdi - (ofis.zaman || 0) > 600) return null;
+  const fark = [];
+  for (const m of ["VOLONTE", "BLACKROSE"]) {
+    if (ofis[m] == null) continue;
+    const x = await stokIste(env, "/satis-sayim", { gun: g, magaza: m }).catch(() => null);
+    if (x && x.toplam !== ofis[m]) fark.push(`${m === "BLACKROSE" ? "BLACK ROSE" : "VOLONTE"}: ofis ${ofis[m]}, Sami ${x.toplam}`);
+  }
+  const k = "satis:kontrolFark";
+  const once = JSON.parse((await stokIste(env, "/ayar-oku", { k })).v || "null");
+  if (!fark.length) { if (once) await stokIste(env, "/ayar-yaz", { k, v: "null" }); return { ok: true }; }
+  const metin = `⚠️ Satış sayısı uyuşmuyor (${g}): ${fark.join(" · ")}`;
+  if (once && once.metin === metin) {
+    if (!once.bildirildi) {
+      const l = (await env.KAYIT.get("venom:yetenekIstekleri", "json").catch(() => null)) || [];
+      await env.KAYIT.put("venom:yetenekIstekleri", JSON.stringify([...l, { zaman: simdi, istek: `${metin}. Ofis ve Sami aynı kaynaktan saymalı (StokDO /satis-sayim); farkın sebebini bul.` }].slice(-100)));
+      await env.KAYIT.put("sami:hata", JSON.stringify({ zaman: simdi, hata: metin }), { expirationTtl: 7 * 86400 });
+      await stokIste(env, "/ayar-yaz", { k, v: JSON.stringify({ ...once, bildirildi: simdi }) });
+    }
+    return { ok: false, metin };
+  }
+  await stokIste(env, "/ayar-yaz", { k, v: JSON.stringify({ metin, zaman: simdi }) }); // ilk görüş: bir sonraki kontrolde de varsa bildirilir
+  return { ok: false, metin, ilk: true };
 }
 
 // "Venom Ekip" grubuna yönetici ekleyince grup kaydedilir (raporlar oraya gider).
@@ -185,9 +331,10 @@ export function samiRaporu({ simdi, ozet, olaylar, paylasimlar, tum, site, kodla
     satir.push(`Köprü ${k.magaza}: son değişiklik ${tarihYaz(k.degisim || k.son)} · ${k.adet} model`);
     if (k.kalp) {
       const sonTemas = Math.max(k.son || 0, k.kalp || 0);
-      const durdu = simdi - sonTemas > 16 * 3600; // gece 19:00 → sabah 09:00 arası boşluk normal
-      satir.push(`Köprü son çalışma: ${tarihYaz(sonTemas)} ${durdu ? "⚠️ 16 saattir sinyal yok (mağaza bilgisayarı kapalı olabilir)" : "✅"}`);
-      if (durdu) sorunlar.push(`Köprü ${k.magaza} 16 saattir sinyal göndermedi`);
+      // 9 Kasım (Patron): sadece hafta içi 09–20 sayılır; hafta sonu ve gece boşluğu normal (pazartesi bilgisayar açılınca başlar)
+      const sessiz = acikSessizlik(sonTemas, simdi), durdu = sessiz > 3600;
+      satir.push(`Köprü son çalışma: ${tarihYaz(sonTemas)} ${durdu ? `⚠️ ${sessiz >= 11 * 3600 ? "önceki iş günü hiç sinyal yok" : `mağaza açıkken ${Math.round(sessiz / 3600)} saattir sinyal yok`} (mağaza bilgisayarı kapalı olabilir)` : "✅"}`);
+      if (durdu) sorunlar.push(`Köprü ${k.magaza}: ${sessiz >= 11 * 3600 ? "önceki iş günü hiç sinyal yok" : `mağaza açıkken ${Math.round(sessiz / 3600)} saattir sinyal yok`}`);
     } else satir.push("Köprü son çalışma: yeni köprü kurulunca görünecek (eski köprü sadece değişiklik olunca veri gönderir)");
   }
   if (!ozet.kopruler.length) satir.push("⚠️ Köprüden hiç veri gelmedi.");
@@ -278,7 +425,7 @@ async function sabahRaporu(env, simdi) {
   await env.KAYIT.put(`venom:samiMetin:${gun}`, rapor.metin, { expirationTtl: 7 * 86400 }); // tam metin (kontrol için)
   if (elle) return;
   await raporuBirak(env, "sami", simdi, rapor);
-  if (env.BOT_TOKEN) await grubaGonder(env, "sami", rapor.metin, tg);
+  if (env.BOT_TOKEN && (await kagitAcik(env, "sami", "grupRaporu"))) await grubaGonder(env, "sami", rapor.metin, tg);
 }
 
 // ---------- Google Sheets (kullanıcı kararı, 28 Ekim) ----------
@@ -411,4 +558,13 @@ async function tabloKomutu(m, env) {
     "",
     "Bağlamak için: /tablo stok <link> · /tablo harcama <link>",
   ].join("\n"));
+}
+
+// /geri <kod> (Patron): "Sil" ile kaldırılan modeli siteye (Selin) ve kanala (Kemal, arşivdeki kopyalardan) geri koyar.
+async function geriKomutu(env, m, tg, simdi) {
+  if (!patronMu(env, m.from.id)) return tg(env, "sendMessage", { chat_id: m.chat.id, text: "Bu komut sadece Patron'da." });
+  const kod = String((m.text || "").trim().split(/\s+/)[1] || "").replace(/[^0-9A-Za-z~]/g, "");
+  if (!kod) return tg(env, "sendMessage", { chat_id: m.chat.id, text: "Kullanım: /geri 3608" });
+  const yeni = await geriKuyrugu(env, kod, kisiAdi(m.from), simdi);
+  return tg(env, "sendMessage", { chat_id: m.chat.id, text: yeni ? `↩️ ${kod} geri konuyor: önce siteye (Selin), sonra arşivdeki paylaşımlar VOLONTE kanalına (Kemal). Bitince haber veririm.` : `${kod} zaten geri konma sırasında.` });
 }

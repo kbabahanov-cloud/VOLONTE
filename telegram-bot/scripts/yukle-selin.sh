@@ -10,7 +10,7 @@ HESAP=9b7e7d56c7c591fb6c69d2e372b04e27
 API=https://api.cloudflare.com/client/v4/accounts/$HESAP/workers/scripts/volonte-selin
 ILK=$(curl -sS "$API/settings" | python3 -c 'import sys,json;print("evet" if not json.load(sys.stdin).get("success") else "hayir")')
 source scripts/kimlikler.sh
-KIMLIK=$(kimlik_bagla ALLOWED_IDS EKIP_IDS SAHIP_IDS)
+KIMLIK=$(kimlik_bagla ALLOWED_IDS EKIP_IDS SAHIP_IDS MURAT_ID AZIZ_ID HEMRA_ID BR_SORUMLU)
 META=$(mktemp)
 GOC=""
 GIZLI=""
@@ -22,12 +22,13 @@ cat > "$META" <<JSON
 {"main_module":"selin.js","compatibility_date":"2026-10-01","keep_bindings":["secret_text"],
  "placement":{"region":"aws:us-east-1"}, $GOC
  "bindings":[{"type":"kv_namespace","name":"KAYIT","namespace_id":"cd4cd47b965142c6859bf702510166bb"},
+             {"type":"service","name":"VENOM","service":"volonte-venom","entrypoint":"VenomKapi"},
              {"type":"durable_object_namespace","name":"SELIN","class_name":"SelinDO"},
              {"type":"durable_object_namespace","name":"STOK","class_name":"StokDO","script_name":"volonte-asistan"},
              {"type":"images","name":"IMAGES"},
              $KIMLIK,
              {"type":"plain_text","name":"SELF_URL","text":"https://volonte-selin.volonte.workers.dev"},
-             {"type":"plain_text","name":"ANTHROPIC_MODEL","text":"claude-opus-5-5"},
+             {"type":"plain_text","name":"ANTHROPIC_MODEL","text":"claude-opus-5-5"},{"type":"plain_text","name":"BOT_ADI","text":"selin"},
              {"type":"plain_text","name":"GITHUB_REPO","text":"kbabahanov-cloud/VOLONTE"},
              {"type":"plain_text","name":"SITE_URL","text":"https://www.wearvolonte.com"}$GIZLI]}
 JSON

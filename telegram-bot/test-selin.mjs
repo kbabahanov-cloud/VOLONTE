@@ -267,11 +267,12 @@ test("hazırlık: bütün pozlar (tekrarsız, en büyük boyut), video gömülü
   assert.equal(liste[0].kod, "3194");
   assert.deepEqual(liste[0].fotolar, ["galeri/3194/1.jpg"]);
   assert.deepEqual(liste[0].videolar, ["Volonteroseoffical/301"]);
-  assert.deepEqual([liste[0].fiyat, liste[0].gizli], [69, false]);
+  assert.deepEqual([liste[0].fiyat, liste[0].gizli], [undefined, false]); // fiyat açık depoya yazılmaz (4 Kasım)
   assert.ok(o.github.dosyalar.get("galeri/3194/1.jpg").startsWith("blob:"));
   assert.equal(o.github.commitler.filter(([m, y]) => m === "PATCH" && y === "/git/refs/heads/main").length, 1);
   const son = cagri(o.g, "editMessageText").at(-1).govde.text;
   assert.match(son, /3194 siteye eklendi \(Murat\)[\s\S]*www\.wearvolonte\.com\/#model\/3194/);
+  assert.deepEqual(JSON.parse(o.depo.get("venom:yeniModel")).map((x) => [x.kod, x.kim]), [["3194", "Murat"]]); // Kemal'e: sıra beklemeden Patron önizlemesi
   assert.equal(JSON.parse(o.depo.get("selin:modeller"))["3194"].durum, "sitede");
 
   // Saatlik eşitleme: stok biterse sitede gizlenir (silinmez), fiyat güncellenir; değişiklik yoksa commit yok
@@ -279,8 +280,8 @@ test("hazırlık: bütün pozlar (tekrarsız, en büyük boyut), video gömülü
   o.stok["3194"] = { toplam: 0, fiyat: 72, gizli: true };
   await siteStokEsitle(o.env, ist(12));
   let site = JSON.parse(o.github.dosyalar.get("veri/urunler.json"));
-  assert.deepEqual([site[0].gizli, site[0].fiyat, site[0].fotolar.length], [true, 72, 1]);
-  assert.match(JSON.parse(o.depo.get("selin:notlar")).at(-1), /3194 gizlendi 72 \$/);
+  assert.deepEqual([site[0].gizli, site[0].fiyat, site[0].fotolar.length], [true, undefined, 1]);
+  assert.match(JSON.parse(o.depo.get("selin:notlar")).at(-1), /3194 gizlendi/);
   const commitSayisi = o.github.commitler.length;
   await siteStokEsitle(o.env, ist(13));
   assert.equal(o.github.commitler.filter(([m, y]) => m === "PATCH").length, 2); // değişiklik yok → yeni commit yok
@@ -289,9 +290,27 @@ test("hazırlık: bütün pozlar (tekrarsız, en büyük boyut), video gömülü
   site = JSON.parse(o.github.dosyalar.get("veri/urunler.json"));
   assert.equal(site[0].gizli, false); // stok gelince yeniden görünür
   assert.ok(o.github.commitler.length > commitSayisi);
+  // 13 Kasım (Patron, A3): stoğu BİTEN model (silinmemiş) sitede "SOLD OUT" olarak görünür kalır: gizli (botlar için) + bitti (site için)
+  o.stok["3194"] = { toplam: 0, fiyat: 72, gizli: true, silindi: false };
+  await siteStokEsitle(o.env, ist(15));
+  site = JSON.parse(o.github.dosyalar.get("veri/urunler.json"));
+  assert.deepEqual([site[0].gizli, site[0].bitti], [true, true]);
+  assert.match(JSON.parse(o.depo.get("selin:notlar")).at(-1), /3194 stoğu bitti \(sitede SOLD OUT\)/);
+  // Patron "sil" dediyse: görünmez (bitti yok)
+  o.stok["3194"] = { toplam: 0, fiyat: 72, gizli: true, silindi: true };
+  await siteStokEsitle(o.env, ist(16));
+  site = JSON.parse(o.github.dosyalar.get("veri/urunler.json"));
+  assert.deepEqual([site[0].gizli, "bitti" in site[0]], [true, false]);
+  // stok gelince SOLD OUT kalkar
+  o.stok["3194"] = { toplam: 0, fiyat: 72, gizli: true, silindi: false };
+  await siteStokEsitle(o.env, ist(17));
+  o.stok["3194"] = { toplam: 5, fiyat: 72, gizli: false, silindi: false };
+  await siteStokEsitle(o.env, ist(18));
+  site = JSON.parse(o.github.dosyalar.get("veri/urunler.json"));
+  assert.deepEqual([site[0].gizli, "bitti" in site[0]], [false, false]);
 });
 
-test("beden yoksa onaylanmaz; /beden ile yazılır. Düzelt isteği yeniden yazdırır. Siteden kaldırma onay sorar", async () => {
+test("beden yoksa onaylanmaz; /beden ile yazılır. Düzelt isteği yeniden yazdırır. 13 Kasım: ekipte siteden kaldırma düğmesi yok", async () => {
   const o = ortam();
   o.depo.set("selin:rehberOnay", "1");
   o.depo.set("selin:modeller", JSON.stringify({ "3100": { durum: "onayda", zaman: 1, taslak: { baslik: "X", kategori: "sets", aciklama: { en: "a", fr: "b", pt: "c", tr: "d" }, bedenler: null, fotolar: [{ id: 400, buyuk: { file_id: "b400", width: 1280, height: 1700 }, net: true }], videolar: [], yazilar: [] } } }));
@@ -307,12 +326,19 @@ test("beden yoksa onaylanmaz; /beden ile yazılır. Düzelt isteği yeniden yazd
   await bas(o.env, 111, "so:3100");
   assert.ok(o.github.dosyalar.get("veri/urunler.json"));
   o.g.length = 0;
-  await bas(o.env, 222, "sk:3100");
-  assert.equal(JSON.parse(o.github.dosyalar.get("veri/urunler.json")).length, 1); // henüz kalkmadı
-  assert.equal(cagri(o.g, "editMessageReplyMarkup")[0].govde.reply_markup.inline_keyboard[0][0].callback_data, "se:3100");
-  await bas(o.env, 222, "se:3100");
-  assert.equal(JSON.parse(o.github.dosyalar.get("veri/urunler.json")).length, 0);
-  assert.equal(o.github.dosyalar.get("galeri/3100/1.jpg"), undefined);
+  // 13 Kasım (Patron, kural 41 ve 61): ekipte "siteden kaldır" yok — eski karttaki düğmeler hiçbir şey kaldırmaz
+  for (const d of ["sk:3100", "se:3100"]) {
+    o.g.length = 0;
+    await bas(o.env, 222, d);
+    assert.equal(cagri(o.g, "answerCallbackQuery").at(-1).govde.text, "Siteden kaldırma sadece Patron ve Venom'dadır.");
+    assert.equal(cagri(o.g, "editMessageReplyMarkup").length, 0);
+    assert.equal(JSON.parse(o.github.dosyalar.get("veri/urunler.json")).length, 1);
+  }
+  o.g.length = 0;
+  await guncelleme({ message: { message_id: 12, chat: { id: 111, type: "private" }, from: { id: 111 }, text: "/site" } }, o.env);
+  const liste = cagri(o.g, "sendMessage").at(-1).govde;
+  assert.match(liste.text, /Sitedeki modeller \(1\)[\s\S]*Siteden kaldırma sadece Patron ve Venom'dadır\./);
+  assert.equal(liste.reply_markup, undefined); // kaldırma düğmesi yok
 });
 
 test("Selin izinsiz kişiye cevap vermez; düğmeleri çalışmaz", async () => {
@@ -421,7 +447,7 @@ test("toplu yükleme: taramadaki fotoğraflı modeller sorulmadan hazırlanır, 
   assert.match(cagri(o.g, "answerCallbackQuery").at(-1).govde.text, /Merdan zaten onayladı/);
   await topluAdimi(o.env, o.simdi + 300);
   const site = JSON.parse(o.github.dosyalar.get("veri/urunler.json"));
-  assert.deepEqual(site.map((u) => [u.kod, u.fiyat]), [["3194", 69]]);
+  assert.deepEqual(site.map((u) => [u.kod, u.fiyat]), [["3194", undefined]]);
   assert.match(cagri(o.g, "sendMessage").at(-1).govde.text, /Toplu yükleme bitti: 1 model siteye eklendi/);
 });
 
@@ -586,11 +612,23 @@ test("YENİ AKIŞ: 10:00'da Sami'nin stoğundan 30 model sahibe istenir (Celal'i
   assert.equal(istek.length, 1);
   assert.equal(istek[0].govde.chat_id, "777");
   const kodlar = istek[0].govde.text.split("\n")[1].split(", ");
-  assert.equal(kodlar.length, GUNLUK_ISTEK - 1);
+  assert.equal(kodlar.length, GUNLUK_ISTEK); // 13 Kasım (Patron, A4): Celal'in modeli listeye ve sayıma girmez → 30 modelin hepsi normal model
   assert.equal(kodlar[0], "3618"); // öncelikli (karışık 24)
   assert.ok(!kodlar.includes("9100"));
-  assert.match(istek[0].govde.text, /\n\n👤 Celal'in modelleri \(en son\): 9100\n/); // Celal en sonda (30. model)
+  assert.ok(!/Celal|9100/.test(istek[0].govde.text)); // Celal'in modeli hiç istenmez (kural 32)
   assert.match(istek[0].govde.text, /Dosya olarak[\s\S]*3503 Küçük[\s\S]*\/yok 3503/);
+  // Tek seferlik TEKRAR (5 Kasım): aynı liste aynı biçimde SADECE /sahip hesabına (0091), durumlar değişmez
+  o.depo.set("selin:sahip", "999");
+  o.depo.set("venom:selinIstekTekrar", JSON.stringify({}));
+  const once = o.depo.get("selin:modeller");
+  await istekAdimi(o.env, gun + 600);
+  const tekrar = cagri(o.g, "sendMessage").slice(1);
+  assert.deepEqual(tekrar.map((m) => m.govde.chat_id), ["999"]);
+  assert.equal(tekrar[0].govde.text.split("\n")[1], istek[0].govde.text.split("\n")[1]);
+  assert.match(tekrar[0].govde.text, /^🌸 \(Tekrar\) Bugün 30 model/);
+  assert.equal(o.depo.get("selin:modeller"), once);
+  assert.equal(JSON.parse(o.depo.get("venom:selinIstekTekrarSonuc")).kodlar.length, 30);
+  o.depo.delete("selin:sahip"); o.g.splice(o.g.indexOf(tekrar[0]), 1);
   // albüm: yazısız parça önce gelir, sonra yazılı (Dosya olarak) + video
   const gonder = (ek) => guncelleme({ message: { chat: { id: 777, type: "private" }, from: { id: 777, first_name: "Murat" }, ...ek } }, o.env);
   await gonder({ media_group_id: "g1", document: { file_id: "d2", file_unique_id: "u2", mime_type: "image/jpeg" } });
@@ -614,7 +652,7 @@ test("YENİ AKIŞ: 10:00'da Sami'nin stoğundan 30 model sahibe istenir (Celal'i
   assert.match(kart.govde.text, /Fiyat: 55 \$ \(Vegawin\) · Stok: 4 adet[\s\S]*Videolar: 1 \(sitenin kendi oynatıcısında/);
   await bas(o.env, 111, "so:3618"); // yönetici onaylar (sahip de basabilir)
   const site = JSON.parse(o.github.dosyalar.get("veri/urunler.json"));
-  assert.deepEqual([site[0].kod, site[0].fiyat, site[0].videolar, site[0].fotolar.length], ["3618", 55, ["selin/3618/0"], 1]);
+  assert.deepEqual([site[0].kod, site[0].fiyat, site[0].videolar, site[0].fotolar.length], ["3618", undefined, ["selin/3618/0"], 1]);
   assert.equal((await ozelVideo(o.env, "3618", "0", null)).status, 200);
   assert.equal((await ozelVideo(o.env, "3100", "0", null)).status, 404);
   await gonder({ text: "/yok 5019" });
@@ -622,8 +660,68 @@ test("YENİ AKIŞ: 10:00'da Sami'nin stoğundan 30 model sahibe istenir (Celal'i
   await gunSonuOzeti(o.env, ist(20, 5));
   const ozet = cagri(o.g, "sendMessage")[0].govde.text;
   assert.match(ozet, /İstenen: 30 · gelen: 1 · bugün siteye çıkan: 1 \(3618\)/);
-  assert.match(ozet, /Gönderilemeyen \(sonra fal\.ai ile\): 29/);
+  assert.match(ozet, /Fotoğrafı gelmeyen → yarın tekrar listede: 28 /); // 5 Kasım: kaybolmaz, yarın tekrar
+  assert.match(ozet, /Eski gönderilemeyen \(liste boşalınca sırayla tekrar istenir\): 1/); // /yok 5019
   Date.now = gercekSaat;
+});
+
+test("LİSTE HEP 30 (5 Kasım): fotoğraf gelen/yok denen modelin yerine gün içinde yeni kod (30 dk'da bir, 0091'e ek mesaj); gelmeyen ertesi gün başta; gelmeyen model listeden düşmez (13 Kasım: 'bulunamıyor' yok)", async () => {
+  const { istekAdimi, gunSonuOzeti, GUNLUK_ISTEK } = await import("./selin.js");
+  const o = ortam();
+  o.env.SAHIP_IDS = "777"; o.env.MURAT_ID = "555,556";
+  o.depo.set("selin:sahip", "999");
+  const stok = {};
+  for (let i = 0; i < 70; i++) stok[String(6000 + i)] = { toplam: 2, fiyat: 10 };
+  stokBagla(o, stok);
+  const stokFetch = o.env.STOK.get().fetch;
+  o.env.STOK = { idFromName: () => "stok", get: () => ({ fetch: async (url, init) => url.endsWith("/stoktakiler")
+    ? Response.json(Object.entries(o.stok).map(([kod, x]) => ({ kod, toplam: x.toplam, fiyat: x.fiyat, tedarikci: null })))
+    : url.endsWith("/bilgi") ? Response.json({ kod: JSON.parse(init.body).kod, satirlar: [{ magaza: "VOLONTE", adet: 2 }] }) : stokFetch(url, init) }) };
+  const gun1 = ist(10, 5);
+  await istekAdimi(o.env, gun1);
+  const ilk = cagri(o.g, "sendMessage")[0].govde.text.split("\n")[1].split(", ");
+  assert.equal(ilk.length, GUNLUK_ISTEK);
+  // iki modelin fotoğrafı geldi + biri /yok → 30 dk dolmadan eklenmez, sonra 3 yeni kod 0091'e
+  const m = JSON.parse(o.depo.get("selin:modeller"));
+  m[ilk[0]].durum = "geldi"; m[ilk[1]].durum = "onayda"; m[ilk[2]] = { ...m[ilk[2]], durum: "gonderilemedi", yokDendi: true };
+  o.depo.set("selin:modeller", JSON.stringify(m));
+  o.g.length = 0;
+  await istekAdimi(o.env, gun1 + 600);
+  assert.equal(cagri(o.g, "sendMessage").length, 0);
+  await istekAdimi(o.env, gun1 + 1900);
+  const ek = cagri(o.g, "sendMessage");
+  assert.deepEqual(ek.map((x) => x.govde.chat_id), ["999"]);
+  assert.match(ek[0].govde.text, /^➕ Listeye eklenenler \(3\): /);
+  const eklenen = ek[0].govde.text.split("\n")[0].split(": ")[1].split(", ");
+  assert.ok(eklenen.every((k) => !ilk.includes(k)));
+  const ist1 = JSON.parse(o.depo.get(`selin:istek:${new Date((gun1 + 3 * 3600) * 1000).toISOString().slice(0, 10)}`));
+  assert.equal(ist1.kodlar.length, 33);
+  // 20:00: 30 açık gelmedi → "bekliyor"; ertesi gün listenin BAŞINDA
+  o.g.length = 0;
+  await gunSonuOzeti(o.env, ist(20, 5));
+  let mm = JSON.parse(o.depo.get("selin:modeller"));
+  assert.equal(mm[ilk[5]].durum, "bekliyor");
+  assert.equal(mm[ilk[5]].kacirma, 1);
+  for (let g = 1; g <= 2; g++) {
+    o.g.length = 0;
+    await istekAdimi(o.env, gun1 + g * 86400);
+    const liste = cagri(o.g, "sendMessage")[0].govde.text.split("\n")[1].split(", ");
+    assert.ok(liste.includes(ilk[5]));
+    o.g.length = 0;
+    await gunSonuOzeti(o.env, ist(20, 5) + g * 86400);
+  }
+  mm = JSON.parse(o.depo.get("selin:modeller"));
+  // 13 Kasım (Patron, A4): cevaplanmayan model "bulunamıyor" diye DÜŞMEZ; ertesi günün listesine kalır, Patron'a ayrı rapor gitmez
+  assert.equal(mm[ilk[5]].durum, "bekliyor");
+  assert.equal(mm[ilk[5]].kacirma, 3);
+  assert.ok(!cagri(o.g, "sendMessage").some((x) => /3 gün üst üste/.test(x.govde.text || "")));
+  o.g.length = 0;
+  await istekAdimi(o.env, gun1 + 3 * 86400);
+  assert.ok(cagri(o.g, "sendMessage")[0].govde.text.split("\n")[1].split(", ").includes(ilk[5])); // 4. gün de listede
+  // eskiden "bulunamıyor"a düşmüş model de yeniden istenir (/yok denmişse istenmez)
+  const { istekHavuzu } = await import("./selin.js");
+  const md = { 4001: { kaynak: "ozel", durum: "bulunamiyor" }, 4002: { kaynak: "ozel", durum: "bulunamiyor", yokDendi: true }, 4003: { kaynak: "ozel", durum: "bekliyor", kacirma: 1 } };
+  assert.deepEqual(istekHavuzu(md, new Set(), ["4005"], ["4001", "4002", "4003", "4005"]), ["4003", "4005", "4001"]);
 });
 
 test("yazısız dosyalar + ayrı kod mesajı: '3183 Küçük' gelince son yazısız dosyalar bağlanır, tek cevap; eski menü yok; bekleyen yoksa sohbetten geri bulunur", async () => {
@@ -722,9 +820,491 @@ test("bir kerelik ek liste: Celal'in modelleri olmadan, bugün istenmemiş 15 mo
   const ek = cagri(o.g, "sendMessage");
   assert.deepEqual(ek.map((x) => x.govde.chat_id).sort(), ["777", "888"]);
   const kodlar = ek[0].govde.text.split("\n")[1].split(", ");
-  assert.equal(kodlar.length, 11); // 41 aday − 30 sabah (Celal 6100 sabah listesinde, en sonda) = 11 kaldı
-  assert.ok(!kodlar.includes("6100") && !kodlar.some((k) => sabah.includes(k)));
-  assert.match(ek[0].govde.text, /^🌸 Ek liste: 11 model daha/);
-  assert.equal(sabah.length, 29); // 6100 ayrı satırda: "👤 Celal'in modelleri (en son)"
+  assert.equal(kodlar.length, 10); // 13 Kasım (A4): Celal 6100 hiçbir listede yok → 40 aday − 30 sabah = 10 kaldı
+  assert.ok(!kodlar.includes("6100") && !sabah.includes("6100") && !kodlar.some((k) => sabah.includes(k)));
+  assert.match(ek[0].govde.text, /^🌸 Ek liste: 10 model daha/);
+  assert.equal(sabah.length, 30); // 13 Kasım (A4): Celal 6100 listede yok, 30 modelin hepsi normal
   assert.ok(!o.depo.has("venom:selinEkIstek"));
+});
+
+test("fotoğraf isteği: sitede olan model (eski yolla yüklenmiş olsa da) istenmez; bir kerelik onarım kaydı düzeltir ve 'kusura bakmayın' gönderir", async () => {
+  const { istekAdimi } = await import("./selin.js");
+  const o = ortam();
+  o.env.SAHIP_IDS = "777";
+  const stok = { "3618": { toplam: 4, fiyat: 55 }, "3622": { toplam: 3, fiyat: 40 }, "5001": { toplam: 2, fiyat: 10 } };
+  stokBagla(o, stok);
+  const stokFetch = o.env.STOK.get().fetch;
+  o.env.STOK = { idFromName: () => "stok", get: () => ({ fetch: async (url, init) => url.endsWith("/stoktakiler")
+    ? Response.json(Object.entries(stok).map(([kod, x]) => ({ kod, toplam: x.toplam, fiyat: x.fiyat, tedarikci: null })))
+    : stokFetch(url, init) }) };
+  // 3618 eski yolla (kanal) sitede; 3622 Merdan'ın özel yüklemesiyle sitede ama kaydı yanlışlıkla "istendi"ye dönmüş
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3618", fotolar: ["galeri/3618/1.jpg"] }, { kod: "3622", fotolar: ["galeri/3622/1.jpg"] }]));
+  o.depo.set("selin:modeller", JSON.stringify({ 3618: { kaynak: "kanal", durum: "sitede" }, 3622: { kaynak: "ozel", durum: "istendi" } }));
+  // Onarım: dünkü (yanlış) liste 3618, 3622, 5001
+  const gun = ist(10, 5);
+  o.depo.set(`selin:istek:${new Date((gun - 86400 + 3 * 3600) * 1000).toISOString().slice(0, 10)}`, JSON.stringify({ kodlar: ["3618", "3622", "5001"], zaman: gun - 86400 }));
+  o.depo.set("venom:selinIstekDuzelt", "1");
+  await istekAdimi(o.env, gun);
+  const ozur = cagri(o.g, "sendMessage").find((x) => /Kusura bakmayın/.test(x.govde.text));
+  assert.equal(ozur.govde.chat_id, "777");
+  assert.match(ozur.govde.text, /şu 2 model zaten sitede[\s\S]*3618, 3622/);
+  assert.equal(JSON.parse(o.depo.get("selin:modeller"))["3622"].durum, "sitede"); // kayıt düzeldi
+  assert.deepEqual(JSON.parse(o.depo.get("venom:selinIstekDuzeltSonuc")).duzelen, ["3622"]);
+  // Günün isteği: sitede olanlar (3618, 3622) YOK, sadece 5001
+  o.g.length = 0;
+  await istekAdimi(o.env, gun + 60);
+  const istek = cagri(o.g, "sendMessage")[0];
+  assert.equal(istek.govde.text.split("\n")[1], "5001");
+  assert.equal(JSON.parse(o.depo.get("selin:modeller"))["3618"].durum, "sitede"); // sitedeki kayıt bozulmadı
+});
+
+test("Pelin teslim → site (4 Kasım): kanal videosu ürün videolarının başına, Pelin fotoğrafı galeriye (ilk fotoğrafın arkasına), tek commit; fiyat açık depoya yazılmaz; tek seferlik fiyat temizliği", async () => {
+  const o = ortam();
+  const { DatabaseSync } = await import("node:sqlite");
+  const { StokDO } = await import("./stok.js");
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(q, ...p) { if (!p.length && !/^\s*SELECT/i.test(q)) { db.exec(q); return { toArray: () => [] }; } const st = db.prepare(q); const s = /^\s*SELECT/i.test(q) ? st.all(...p).map((x) => ({ ...x })) : (st.run(...p), []); return { toArray: () => s }; } };
+  const stok = new StokDO({ storage: { sql } });
+  o.env.STOK = { idFromName: () => "stok", get: () => ({ fetch: (url, init) => stok.fetch(new Request(url, init)) }) };
+  o.env.SAHIP_IDS = "111";
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3618", baslik: "X", fiyat: 55, fotolar: ["galeri/3618/1.jpg", "galeri/3618/2.jpg"], videolar: ["selin/3618/0"] }, { kod: "3700", fiyat: 40, fotolar: [], videolar: [] }]));
+  const asil = globalThis.fetch;
+  globalThis.fetch = async (url, istek) => (String(url) === "https://img/pelin.jpg" ? new Response(new Uint8Array([9, 9, 9])) : asil(url, istek));
+  const { kuyrugaEkle } = await import("./venom-kopru.js");
+  const { pelinSiteAdimi } = await import("./selin.js");
+  await kuyrugaEkle(o.env, "pelinSite", { id: "3618-a", kod: "3618", kanal: "Volonteroseoffical", videoMesaj: 5555, foto: "https://img/pelin.jpg" });
+  await pelinSiteAdimi(o.env, ist(11));
+  globalThis.fetch = asil;
+  const liste = JSON.parse(o.github.dosyalar.get("veri/urunler.json"));
+  const u = liste.find((x) => x.kod === "3618");
+  assert.deepEqual(u.videolar, ["Volonteroseoffical/5555", "selin/3618/0"]);
+  assert.equal(u.fotolar[0], "galeri/3618/1.jpg");
+  assert.match(u.fotolar[1], /^galeri\/3618\/pelin-[a-z0-9-]+\.jpg$/);
+  assert.ok(o.github.dosyalar.has(u.fotolar[1]));
+  assert.ok(liste.every((x) => !("fiyat" in x))); // yazılan her listede fiyat yok
+  assert.equal(o.github.commitler.filter(([m, y]) => m === "PATCH" && y === "/git/refs/heads/main").length, 1);
+  assert.ok(o.g.some((x) => /🌸 3618: Pelin medyası siteye eklendi — video ✅ eklendi, 1\/1 fotoğraf/.test(x.govde.text || "")));
+  // tek seferlik fiyat temizliği (Selin dışında yazılmış eski fiyatlar)
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3618", fiyat: 55 }, { kod: "3700", fiyat: 40 }]));
+  o.depo.set("venom:siteFiyatSil", "1");
+  await pelinSiteAdimi(o.env, ist(12));
+  assert.ok(JSON.parse(o.github.dosyalar.get("veri/urunler.json")).every((x) => !("fiyat" in x)));
+  assert.ok(!o.depo.has("venom:siteFiyatSil"));
+  // tek seferlik: eski markasız Pelin medyası kaldırılır (model sitede kalır, diğer fotoğraflara dokunulmaz)
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3618", fotolar: ["galeri/3618/1.jpg", "galeri/3618/pelin-abc.jpg", "galeri/3618/2.jpg"], videolar: ["Volonteroseoffical/5555", "selin/3618/0"] }]));
+  o.github.dosyalar.set("galeri/3618/pelin-abc.jpg", "x");
+  o.depo.set("venom:siteMedyaKaldir", JSON.stringify([{ kod: "3618", fotolar: ["galeri/3618/pelin-abc.jpg"], videolar: ["Volonteroseoffical/5555"] }]));
+  await pelinSiteAdimi(o.env, ist(13));
+  const u2 = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.deepEqual([u2.fotolar, u2.videolar], [["galeri/3618/1.jpg", "galeri/3618/2.jpg"], ["selin/3618/0"]]);
+  assert.ok(!o.github.dosyalar.has("galeri/3618/pelin-abc.jpg"));
+  assert.match(o.depo.get("venom:siteMedyaKaldirSonuc"), /3618: 1 fotoğraf, 1 video kaldırıldı/);
+});
+
+test("Pelin → site (5 Kasım düzeltmesi): video DOSYADAN Selin oynatıcısına (selin/<kod>/100), ön + set fotoğrafları, tekrar gelirse çift eklenmez; hiçbir şey yoksa boş kayıt yok; yeniden onayda Pelin medyası korunur", async () => {
+  const o = ortam();
+  const { DatabaseSync } = await import("node:sqlite");
+  const { StokDO } = await import("./stok.js");
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(q, ...p) { if (!p.length && !/^\s*SELECT/i.test(q)) { db.exec(q); return { toArray: () => [] }; } const st = db.prepare(q); const s = /^\s*SELECT/i.test(q) ? st.all(...p).map((x) => ({ ...x })) : (st.run(...p), []); return { toArray: () => s }; } };
+  const stok = new StokDO({ storage: { sql } });
+  o.env.STOK = { idFromName: () => "stok", get: () => ({ fetch: (url, init) => stok.fetch(new Request(url, init)) }) };
+  o.env.SAHIP_IDS = "111";
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3627", fotolar: ["galeri/3627/1-a.jpg", "galeri/3627/2-a.jpg"], videolar: ["selin/3627/0"] }]));
+  const vid = "https://volonte-pelin.volonte.workers.dev/medya/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const on = "https://volonte-pelin.volonte.workers.dev/medya/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  o.depo.set("pelinmedya:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", new Uint8Array([1, 2, 3]).buffer);
+  o.depo.set("pelinmedya:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", new Uint8Array([4, 5]).buffer);
+  const asil = globalThis.fetch, videolar = [];
+  globalThis.fetch = async (url, istek) => {
+    if (String(url).endsWith("/sendVideo")) { videolar.push(istek.body.get("chat_id")); return Response.json({ ok: true, result: { message_id: 9, video: { file_id: "SV1", file_size: 3 } } }); }
+    if (String(url) === "https://img/arka.jpg") return new Response(new Uint8Array([7]));
+    return asil(url, istek);
+  };
+  const { kuyrugaEkle } = await import("./venom-kopru.js");
+  const { pelinSiteAdimi, ozelVideo } = await import("./selin.js");
+  const is = { id: "3627-b", kod: "3627", kanal: "Volonteroseoffical", videoMesaj: null, videoUrl: vid, foto: on, fotolar: ["https://img/arka.jpg"] };
+  await kuyrugaEkle(o.env, "pelinSite", is);
+  await pelinSiteAdimi(o.env, ist(11));
+  let u = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.deepEqual(u.videolar, ["selin/3627/100", "selin/3627/0"]);
+  assert.equal(u.fotolar.length, 4);
+  assert.equal(u.fotolar[0], "galeri/3627/1-a.jpg");
+  assert.deepEqual(videolar, ["-555"]); // Selin'in arşivine yüklendi
+  assert.ok(o.g.some((x) => /🌸 3627: Pelin medyası siteye eklendi — video ✅ eklendi, 2\/2 fotoğraf/.test(x.govde.text || "")));
+  // sitenin oynatıcısı Pelin videosunu verir
+  const r = await ozelVideo(o.env, "3627", "100", null);
+  assert.equal(r.status, 200);
+  // aynı iş tekrar gelirse: video yeniden yüklenmez, fotoğraf çift eklenmez, boş kayıt yazılmaz
+  const once = o.github.commitler.length;
+  await kuyrugaEkle(o.env, "pelinSite", { ...is, id: "3627-c" });
+  await pelinSiteAdimi(o.env, ist(12));
+  assert.equal(videolar.length, 1);
+  assert.equal(o.github.commitler.filter(([m, y], i) => i >= once && m === "PATCH").length, 0);
+  assert.ok(o.g.some((x) => /⚠️ 3627: Pelin medyası siteye eklenemedi \(video ✅ \(zaten vardı\), 0\/0 fotoğraf\)/.test(x.govde.text || "")));
+  // tek seferlik elle ekleme yolu
+  o.depo.set("venom:pelinSiteEkle", JSON.stringify([{ kod: "3627", fotolar: ["https://img/arka2.jpg"] }]));
+  globalThis.fetch = async (url, istek) => (String(url) === "https://img/arka2.jpg" ? new Response(new Uint8Array([8])) : asil(url, istek));
+  await pelinSiteAdimi(o.env, ist(13));
+  globalThis.fetch = asil;
+  u = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.equal(u.fotolar.length, 5);
+  assert.ok(!o.depo.has("venom:pelinSiteEkle"));
+});
+
+test("FOTO YENİLE (5 Kasım): fotoğraflar yeni adla yeniden kaydedilir (önbellek), eski dosyalar silinir, liste güncellenir", async () => {
+  const { pelinSiteAdimi } = await import("./selin.js");
+  const o = ortam();
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3627", fotolar: ["galeri/3627/1.jpg", "galeri/3627/2.jpg"], videolar: [] }]));
+  o.github.dosyalar.set("galeri/3627/1.jpg", "A"); o.github.dosyalar.set("galeri/3627/2.jpg", "B");
+  const asil = globalThis.fetch;
+  globalThis.fetch = async (url, istek) => (String(url).includes("/contents/galeri/3627/") ? new Response(String(url).includes("1.jpg") ? "A" : "B") : asil(url, istek));
+  o.env.STOK = { idFromName: () => "s", get: () => ({ fetch: async () => Response.json([]) }) };
+  o.depo.set("venom:siteFotoYenile", JSON.stringify({ kod: "3627" }));
+  await pelinSiteAdimi(o.env, ist(11));
+  globalThis.fetch = asil;
+  const u = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.equal(u.fotolar.length, 2);
+  assert.ok(u.fotolar.every((f) => /^galeri\/3627\/[12]-[a-z0-9]+\.jpg$/.test(f)), JSON.stringify([u.fotolar, o.depo.get("venom:siteFotoYenileSonuc")]));
+  assert.ok(!o.github.dosyalar.has("galeri/3627/1.jpg"));
+  assert.ok(o.github.dosyalar.has(u.fotolar[0]));
+});
+
+import { renkleriUygula, renkDilleri } from "./site-renk.js";
+test("SİTE RENK SATIRI (5 Kasım, Patron kuralı): yeni renk → açıklamadaki renkler güncellenir (EN/FR/PT); bilinmeyen renk uydurulmaz; satır tek kalır", () => {
+  assert.deepEqual(renkDilleri("koyu bordo"), { en: "dark burgundy", fr: "bordeaux foncé", pt: "bordô escuro" });
+  assert.equal(renkDilleri("gökkuşağı"), null);
+  const u = { kod: "3627", aciklama: { en: "A maxi dress. Made in Istanbul.", fr: "Robe longue.", pt: "Vestido longo." } };
+  let r = renkleriUygula(u, ["siyah", "koyu bordo"]);
+  assert.equal(r.urun.aciklama.en, "A maxi dress. Made in Istanbul. Colors: black, dark burgundy.");
+  assert.equal(r.urun.aciklama.fr, "Robe longue. Couleurs : noir, bordeaux foncé.");
+  assert.equal(r.urun.aciklama.pt, "Vestido longo. Cores: preto, bordô escuro.");
+  r = renkleriUygula(r.urun, ["beyaz"]);
+  assert.equal(r.urun.aciklama.en, "A maxi dress. Made in Istanbul. Colors: black, dark burgundy, white.");
+  assert.deepEqual(r.urun.renkler, ["siyah", "koyu bordo", "beyaz"]);
+  assert.equal(renkleriUygula(r.urun, ["beyaz"]).degisti, false); // aynı renk tekrar eklenmez
+  const b = renkleriUygula(r.urun, ["gökkuşağı"]);
+  assert.deepEqual([b.degisti, b.bilinmeyen], [false, ["gökkuşağı"]]);
+});
+
+test("SİTE RENK (5 Kasım): Pelin medyası yeni renkle gelince renk satırı güncellenir; ilk renk bilinmiyorsa yazılmaz + uyarı; tek seferlik venom:siteRenk; yeniden onayda renk korunur", async () => {
+  const o = ortam();
+  const { DatabaseSync } = await import("node:sqlite");
+  const { StokDO } = await import("./stok.js");
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(q, ...p) { if (!p.length && !/^\s*SELECT/i.test(q)) { db.exec(q); return { toArray: () => [] }; } const st = db.prepare(q); const s = /^\s*SELECT/i.test(q) ? st.all(...p).map((x) => ({ ...x })) : (st.run(...p), []); return { toArray: () => s }; } };
+  const stok = new StokDO({ storage: { sql } });
+  o.env.STOK = { idFromName: () => "stok", get: () => ({ fetch: (url, init) => stok.fetch(new Request(url, init)) }) };
+  o.env.SAHIP_IDS = "111";
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3627", aciklama: { en: "Dress.", fr: "Robe.", pt: "Vestido." }, fotolar: ["galeri/3627/1.jpg"], videolar: [] }]));
+  const asil = globalThis.fetch;
+  globalThis.fetch = async (url, istek) => (/^https:\/\/img\//.test(String(url)) ? new Response(new Uint8Array([1])) : asil(url, istek));
+  const { kuyrugaEkle } = await import("./venom-kopru.js");
+  const { pelinSiteAdimi } = await import("./selin.js");
+  // ilk renk kayıtlı değil → açıklamaya dokunulmaz, uyarı
+  await kuyrugaEkle(o.env, "pelinSite", { id: "a", kod: "3627", foto: "https://img/1.jpg", renk: "koyu bordo" });
+  await pelinSiteAdimi(o.env, ist(11));
+  let u = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.equal(u.aciklama.en, "Dress.");
+  assert.ok(o.g.some((x) => /ilk rengi kayıtlı değil/.test(x.govde.text || "")));
+  // tek seferlik: renkleri yaz (Venom site_duzelt renkler)
+  o.depo.set("venom:siteRenk", JSON.stringify([{ kod: "3627", renkler: ["siyah", "koyu bordo"], mod: "yaz" }]));
+  await pelinSiteAdimi(o.env, ist(12));
+  u = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.equal(u.aciklama.en, "Dress. Colors: black, dark burgundy.");
+  assert.ok(!o.depo.has("venom:siteRenk"));
+  assert.match(o.depo.get("venom:siteRenkSonuc"), /3627: açıklamadaki renkler → siyah, koyu bordo/);
+  // beyaz Pelin'den gelince otomatik eklenir
+  await kuyrugaEkle(o.env, "pelinSite", { id: "b", kod: "3627", foto: "https://img/2.jpg", renk: "beyaz" });
+  await pelinSiteAdimi(o.env, ist(13));
+  globalThis.fetch = asil;
+  u = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.equal(u.aciklama.fr, "Robe. Couleurs : noir, bordeaux foncé, blanc.");
+  assert.ok(o.g.some((x) => /açıklamaya renk eklendi \(beyaz\)/.test(x.govde.text || "")));
+});
+
+test("VİDEO DENETİMİ (5 Kasım): sitedeki her video Selin yoluyla denenir; 20 MB üstü / listede yok sınıflanır; gönderene TEK 'tekrar gönder' mesajı (bir kez)", async () => {
+  const o = ortam();
+  const { videoDenetimAdimi } = await import("./selin.js");
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3627", fotolar: [], videolar: ["selin/3627/100", "selin/3627/0"] }, { kod: "3612", fotolar: [], videolar: [] }]));
+  o.depo.set("selin:pelinVid:3627", JSON.stringify([{ n: 100, file_id: "PV", boyut: 2600000, uid: "upv" }]));
+  o.depo.set("selin:modeller", JSON.stringify({
+    "3627": { kaynak: "ozel", durum: "sitede", zaman: ist(9), gonderen: 222, medya: [{ tur: "video", file_id: "V0", boyut: 5e6, uid: "u0" }], taslak: { videolar: [{ id: 0, file_id: "V0", boyut: 5e6 }] } },
+    "3612": { kaynak: "ozel", durum: "sitede", zaman: ist(9), gonderen: 222, medya: [{ tur: "video", file_id: "B", boyut: 34 * 1048576, belge: true, uid: "ub" }], taslak: { videolar: [] } },
+  }));
+  const d = await videoDenetimAdimi(o.env, ist(11), { zorla: true });
+  assert.equal(d.siteVideo, 2);
+  assert.equal(d.calisan, 2);
+  assert.deepEqual(d.sorunlar.map((x) => [x.kod, x.tur]), [["3612", "buyuk"]]);
+  assert.match(d.sorunlar[0].neden, /34\.0 MB/);
+  // 6 Kasım: denetim artık kendisi mesaj atmaz; Merdan'a günde BİR tek liste (siteDefteriAdimi)
+  assert.equal(o.g.filter((x) => x.metod === "sendMessage" && String(x.govde.chat_id) === "222").length, 0);
+  // 3 saat dolmadan tekrar çalışmaz; zorlansa da aynı video için tekrar mesaj yok
+  assert.equal(await videoDenetimAdimi(o.env, ist(12)), null);
+  await videoDenetimAdimi(o.env, ist(15), { zorla: true });
+  assert.ok(o.depo.has("venom:videoDenetim"));
+});
+
+test("TEKRAR GÖNDERİM (13 Kasım, kural 62): sitedeki modele sonradan gelen video ONAYSIZ siteye girmez — Merdan + Hemra'ya kart; ✅ Ekle → eklenir, ❌ Ekleme → girmez; aynı videoya ikinci kart yok; 20 MB üstü video gelince hemen uyarı", async () => {
+  const o = ortam();
+  Object.assign(o.env, { BR_SORUMLU: "222", HEMRA_ID: "333", EKIP_IDS: "333" });
+  const { guncelleme: gun, siteVideoEkleAdimi, gecVideoOnayKarti } = await import("./selin.js");
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3612", fotolar: ["galeri/3612/1.jpg"], videolar: [] }]));
+  o.depo.set("selin:modeller", JSON.stringify({ "3612": { kaynak: "ozel", durum: "sitede", gonderen: 222, medya: [{ tur: "foto", file_id: "F", uid: "uf" }, { tur: "video", file_id: "B", boyut: 34 * 1048576, uid: "ub" }], taslak: { videolar: [{ id: 0, file_id: "B", boyut: 34 * 1048576 }] } } }));
+  // büyük video → hemen uyarı
+  await gun({ message: { message_id: 7, chat: { id: 222, type: "private" }, from: { id: 222, first_name: "Merdan" }, caption: "3612", video: { file_id: "B2", file_unique_id: "ub2", file_size: 30 * 1048576, width: 1080 } } }, o.env);
+  assert.ok(o.g.some((x) => /30\.0 MB — Telegram botları 20 MB üstünü indiremez/.test(x.govde.text || "")));
+  // küçük video → taslağa girer ama SİTEYE GİRMEZ: Merdan ve Hemra'ya onay kartı (Patron onaylı yazı)
+  o.g.length = 0;
+  await gun({ message: { message_id: 8, chat: { id: 222, type: "private" }, from: { id: 222, first_name: "Merdan" }, caption: "3612", video: { file_id: "K", file_unique_id: "uk", file_size: 8 * 1048576, width: 1080 } } }, o.env);
+  const m = JSON.parse(o.depo.get("selin:modeller"))["3612"];
+  assert.equal(m.durum, "sitede"); // yeni taslak açılmadı
+  assert.equal(m.taslak.videolar.length, 3);
+  const kartlar = o.g.filter((x) => x.metod === "sendMessage" && x.govde.reply_markup);
+  assert.deepEqual(kartlar.map((x) => [String(x.govde.chat_id), x.govde.text]), [["222", "🎬 3612 için yeni video geldi. Siteye ekleyeyim mi?"], ["333", "🎬 3612 için yeni video geldi. Siteye ekleyeyim mi?"]]);
+  assert.deepEqual(kartlar[0].govde.reply_markup.inline_keyboard, [[{ text: "✅ Ekle", callback_data: "sn:3612:2" }, { text: "❌ Ekleme", callback_data: "sm:3612:2" }]]);
+  await siteVideoEkleAdimi(o.env, ist(11));
+  assert.deepEqual(JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0].videolar, []); // onay yok → sitede yok
+  // aynı video için ikinci kart açılmaz (kural 39)
+  o.g.length = 0;
+  await gecVideoOnayKarti(o.env, { kod: "3612", id: 2, kim: 222, zaman: ist(11) }, ist(11));
+  assert.equal(o.g.filter((x) => x.metod === "sendMessage").length, 0);
+  // ✅ Ekle (Hemra) → siteye girer; iki kart da kapanır; ikinci basış işlemez
+  await bas(o.env, 333, "sn:3612:2");
+  assert.equal(o.g.filter((x) => x.metod === "editMessageText" && /✅ .*: ekle — video siteye ekleniyor\./.test(x.govde.text)).length, 2);
+  await siteVideoEkleAdimi(o.env, ist(11));
+  const u = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.deepEqual(u.videolar, ["selin/3612/2"]); // 30 MB'lık (1) eklenmez
+  assert.deepEqual(u.fotolar, ["galeri/3612/1.jpg"]);
+  assert.ok(o.g.some((x) => /🎬 3612: yeni video siteye eklendi/.test(x.govde.text || "")));
+  o.g.length = 0;
+  await bas(o.env, 222, "sm:3612:2");
+  assert.equal(o.g.find((x) => x.metod === "answerCallbackQuery").govde.text, "Bu karta zaten cevap verildi.");
+  // ❌ Ekleme → siteye girmez
+  await gun({ message: { message_id: 9, chat: { id: 222, type: "private" }, from: { id: 222, first_name: "Merdan" }, caption: "3612", video: { file_id: "K2", file_unique_id: "uk2", file_size: 5 * 1048576, width: 1080 } } }, o.env);
+  await bas(o.env, 222, "sm:3612:3");
+  await siteVideoEkleAdimi(o.env, ist(12));
+  assert.deepEqual(JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0].videolar, ["selin/3612/2"]);
+  assert.ok(o.g.some((x) => x.metod === "editMessageText" && /❌ .*: ekleme — video siteye girmedi\./.test(x.govde.text)));
+});
+
+test("KANAL → SİTE VİDEO (5 Kasım): Kemal'in kanala koyduğu video siteye eklenir; aynı video (uid) iki kez eklenmez; video olmayan mesaj atlanır", async () => {
+  const o = ortam();
+  const { DatabaseSync } = await import("node:sqlite");
+  const { StokDO } = await import("./stok.js");
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(q, ...p) { if (!p.length && !/^\s*SELECT/i.test(q)) { db.exec(q); return { toArray: () => [] }; } const st = db.prepare(q); const s = /^\s*SELECT/i.test(q) ? st.all(...p).map((x) => ({ ...x })) : (st.run(...p), []); return { toArray: () => s }; } };
+  const stok = new StokDO({ storage: { sql } });
+  o.env.STOK = { idFromName: () => "stok", get: () => ({ fetch: (url, init) => stok.fetch(new Request(url, init)) }) };
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3194", fotolar: [], videolar: [] }]));
+  const { kuyrugaEkle } = await import("./venom-kopru.js");
+  const { kanalVideoAdimi } = await import("./selin.js");
+  await kuyrugaEkle(o.env, "kanalVideo", { id: "a", kod: "3194", mesajlar: [300, 301] });
+  await kanalVideoAdimi(o.env, ist(11));
+  let u = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.deepEqual(u.videolar, ["Volonteroseoffical/301"]);
+  assert.equal(JSON.parse(o.depo.get("selin:vid:301")).uid, "uv301");
+  await kuyrugaEkle(o.env, "kanalVideo", { id: "b", kod: "3194", mesajlar: [301] });
+  await kanalVideoAdimi(o.env, ist(12));
+  u = JSON.parse(o.github.dosyalar.get("veri/urunler.json"))[0];
+  assert.equal(u.videolar.length, 1);
+});
+
+test("SİTE DEFTERİ (6 Kasım): tek liste — marka (Sami/model kartı), renk, foto/video, video bekleniyor (20 MB üstü, yeniden gönderilmemiş); eski kayıt düzeltme; Merdan'a günde BİR liste", async () => {
+  const o = ortam();
+  const { siteDefteriYenile, siteDefteriAdimi } = await import("./selin.js");
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([
+    { kod: "3582", fotolar: ["a", "b"], videolar: ["selin/3582/1"], eklenme: "2026-10-31" },
+    { kod: "3396", fotolar: ["a"], videolar: [], eklenme: "2026-11-05" },
+    { kod: "907", fotolar: ["a"], videolar: ["selin/907/1"], eklenme: "2026-11-04" },
+  ]));
+  o.depo.set("pelinboy:3582", JSON.stringify({ marka: "BLACKROSE", renk: "siyah" }));
+  o.depo.set("pelinboy:3396", JSON.stringify({ marka: "VOLONTE" }));
+  o.depo.set("pelinboy:907", JSON.stringify({ marka: "VOLONTE" }));
+  const B = 30 * 1048576, K = 5 * 1048576;
+  o.depo.set("selin:modeller", JSON.stringify({
+    "3582": { kaynak: "ozel", durum: "sitede", gonderen: 222, medya: [{ tur: "video", boyut: B }, { tur: "video", boyut: K }] }, // aynı partide küçük video → büyük hâlâ bekleniyor
+    "3396": { kaynak: "ozel", durum: "sitede", gonderen: 222, medya: [{ tur: "video", boyut: B }] },
+    "907": { kaynak: "ozel", durum: "istendi", gonderen: 222, medya: [{ tur: "video", boyut: B }, { tur: "video", boyut: K, yeniden: true }] }, // yeniden geldi
+    "3001": { kaynak: "ozel", durum: "sitede", medya: [] }, // sitede yok → eski kayıt
+  }));
+  const r = await siteDefteriYenile(o.env, ist(10), { tam: true });
+  const d = JSON.parse(o.depo.get("venom:siteDefteri"));
+  assert.equal(r.sayi, 3);
+  assert.deepEqual([d.modeller["3582"].marka, d.modeller["3582"].renkler, d.modeller["3582"].videoBekleniyor], ["BLACKROSE", ["siyah"], true]);
+  assert.equal(d.modeller["3396"].videoBekleniyor, true);
+  assert.equal(d.modeller["907"].videoBekleniyor, false);
+  assert.ok(r.duzeltme.some((x) => /3001: Selin kaydı "sitede" idi, sitede yok/.test(x)));
+  assert.ok(r.duzeltme.some((x) => /907: Selin kaydı "istendi" idi, sitede var/.test(x)));
+  // Merdan'a günde bir tek liste
+  await siteDefteriAdimi(o.env, ist(11));
+  await siteDefteriAdimi(o.env, ist(12));
+  const m = o.g.filter((x) => x.metod === "sendMessage" && String(x.govde.chat_id) === "222");
+  assert.equal(m.length, 1);
+  assert.match(m[0].govde.text, /Videosu beklenen modeller \(2\):\n1\. 3396[\s\S]*2\. 3582/);
+});
+
+test("6 Kasım: GitHub 502 → Selin vazgeçmez; 10 dk sonra yine 502, 30 dk sonra yüklenir ve haber verir; ikisi de olmazsa tek uyarı + Venom raporu", async () => {
+  const o = ortam();
+  const { DatabaseSync } = await import("node:sqlite");
+  const { StokDO } = await import("./stok.js");
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(q, ...p) { if (!p.length && !/^\s*SELECT/i.test(q)) { db.exec(q); return { toArray: () => [] }; } const st = db.prepare(q); const s = /^\s*SELECT/i.test(q) ? st.all(...p).map((x) => ({ ...x })) : (st.run(...p), []); return { toArray: () => s }; } };
+  const stok = new StokDO({ storage: { sql } });
+  o.env.STOK = { idFromName: () => "stok", get: () => ({ fetch: (url, init) => stok.fetch(new Request(url, init)) }) };
+  Object.assign(o.env, { SAHIP_IDS: "111", GH_BEKLEME: 0 });
+  o.github.dosyalar.set("veri/urunler.json", JSON.stringify([{ kod: "3618", baslik: "X", fotolar: ["galeri/3618/1.jpg"], videolar: [] }]));
+  const asil = globalThis.fetch;
+  let bozuk = true;
+  globalThis.fetch = async (url, istek) => {
+    if (String(url) === "https://img/pelin.jpg") return new Response(new Uint8Array([9, 9, 9]));
+    if (String(url) === "https://img/pelin2.jpg") return new Response(new Uint8Array([7, 7, 7, 7]));
+    if (bozuk && String(url).endsWith("/git/refs/heads/main") && istek && istek.method === "PATCH") return new Response(JSON.stringify({ message: "Server Error" }), { status: 502 });
+    return asil(url, istek);
+  };
+  const { kuyrugaEkle } = await import("./venom-kopru.js");
+  const { pelinSiteAdimi, ghTekrarAdimi } = await import("./selin.js");
+  const { sorunRaporu } = await import("./venom-bot.js");
+  const t0 = ist(11);
+  await kuyrugaEkle(o.env, "pelinSite", { id: "3618-a", kod: "3618", foto: "https://img/pelin.jpg" });
+  await pelinSiteAdimi(o.env, t0);
+  const yazi = () => o.g.filter((x) => x.metod === "sendMessage").map((x) => x.govde.text);
+  assert.ok(yazi().some((t) => /⏳ 3618: GitHub şu an hata veriyor; Pelin medyasını 10 dk ve 30 dk sonra/.test(t)));
+  assert.equal(JSON.parse(o.depo.get("selin:ghTekrar")).length, 1);
+  await ghTekrarAdimi(o.env, t0 + 5 * 60); // vakti gelmedi
+  assert.equal(JSON.parse(o.depo.get("selin:ghTekrar"))[0].asama, 0);
+  await ghTekrarAdimi(o.env, t0 + 10 * 60); // 10 dk: yine 502 → 30 dk'ya
+  const q = JSON.parse(o.depo.get("selin:ghTekrar"));
+  assert.deepEqual([q[0].asama, q[0].sonraki], [1, t0 + 30 * 60]);
+  bozuk = false;
+  await ghTekrarAdimi(o.env, t0 + 30 * 60); // 30 dk: yüklenir
+  assert.ok(yazi().some((t) => /🌸 3618: Pelin medyası siteye eklendi/.test(t)));
+  assert.equal(JSON.parse(o.depo.get("selin:ghTekrar")).length, 0);
+  assert.match(await sorunRaporu(o.env, t0 + 3600), /GitHub hatası sonrası kendiliğinden yüklendi: 3618 \(30 dk sonra\)/);
+  // ikisi de olmazsa: tek uyarı + rapor
+  bozuk = true;
+  o.g.length = 0;
+  await kuyrugaEkle(o.env, "pelinSite", { id: "3618-b", kod: "3618", foto: "https://img/pelin2.jpg" });
+  await pelinSiteAdimi(o.env, t0 + 3600);
+  await ghTekrarAdimi(o.env, t0 + 3600 + 600);
+  await ghTekrarAdimi(o.env, t0 + 3600 + 1800);
+  globalThis.fetch = asil;
+  const uyari = yazi().filter((t) => /⚠️ 3618 siteye yüklenemedi: GitHub hâlâ hata veriyor/.test(t));
+  assert.equal(uyari.length, 1);
+  assert.match(await sorunRaporu(o.env, t0 + 7200), /❌ Selin: 3618 siteye yüklenemedi — GitHub hatası, 10 ve 30 dk sonra da olmadı/);
+});
+
+test("13 Kasım (Patron, A4 + B3) FOTOĞRAF HATIRLATMASI: listeden 1 saat sonra hatırlatma, 1 saat sonra son hatırlatma, 1 saat sonra Hemra'ya — SADECE o saate kadar hiç cevap gelmediyse; cevap geldiyse hiçbiri gitmez; pazar yok; stoğu biten model hatırlatmaya girmez; özet 'stokta var, sitede yok' sayısını verir (Celal hariç)", async () => {
+  const { istekAdimi, fotoHatirlatAdimi, selinOzet, fotoHatirlatmaYazisi, fotoSonHatirlatmaYazisi, fotoHemraYazisi } = await import("./selin.js");
+  assert.equal(fotoHatirlatmaYazisi(["3183", "3186"]), "🔔 Hatırlatma: bugünkü fotoğraf listesinden 2 model bekliyor: 3183, 3186\nFotoğrafı 📎 Dosya olarak gönderin; gönderemeyeceğiniz model için: /yok kod");
+  assert.equal(fotoSonHatirlatmaYazisi(["3183", "3186"]), "⏰ Son hatırlatma: 2 modelin fotoğrafı hâlâ bekleniyor: 3183, 3186");
+  assert.equal(fotoHemraYazisi(["3183", "3186"]), "⏩ Merdan bugünkü fotoğraf listesine 3 saattir cevap vermedi: 2 model bekliyor (3183, 3186) — karar sizde.");
+  const kur = () => {
+    const o = ortam();
+    o.env.SAHIP_IDS = "777";
+    const stok = {};
+    for (let i = 0; i < 6; i++) stok[String(6000 + i)] = { toplam: 1, fiyat: 10 };
+    stok["5068"] = { toplam: 3, fiyat: 10 }; // Celal (Patron'un listesi): listeye de sayıma da girmez
+    stokBagla(o, stok);
+    const stokFetch = o.env.STOK.get().fetch;
+    o.kuyruk = [];
+    o.env.STOK = { idFromName: () => "stok", get: () => ({ fetch: async (url, init) => url.endsWith("/stoktakiler")
+      ? Response.json(Object.entries(o.stok).filter(([, x]) => x.toplam > 0).map(([kod, x]) => ({ kod, toplam: x.toplam, fiyat: x.fiyat, tedarikci: x.tedarikci || null })))
+      : url.endsWith("/kuyruk-ekle") ? (o.kuyruk.push(JSON.parse(init.body)), Response.json({ ok: true })) : stokFetch(url, init) }) };
+    return o;
+  };
+  // 1) hiç cevap yok: 11:05 hatırlatma, 12:05 son hatırlatma, 13:05 Hemra; her biri BİR kez
+  let o = kur();
+  await istekAdimi(o.env, ist(10, 5));
+  const liste = cagri(o.g, "sendMessage")[0].govde.text.split("\n")[1].split(", ");
+  assert.equal(liste.length, 6); assert.ok(!liste.includes("5068"));
+  o.g.length = 0;
+  assert.equal(await fotoHatirlatAdimi(o.env, ist(10, 40)), null); // 1 saat dolmadı
+  o.stok["6005"].toplam = 0; // gün içinde stoğu bitti → hatırlatmaya girmez
+  assert.equal((await fotoHatirlatAdimi(o.env, ist(11, 5))).asama, "hat");
+  await fotoHatirlatAdimi(o.env, ist(11, 10)); // tekrar etmez
+  let m = cagri(o.g, "sendMessage");
+  assert.equal(m.length, 1); assert.equal(m[0].govde.chat_id, "777");
+  assert.match(m[0].govde.text, /^🔔 Hatırlatma: bugünkü fotoğraf listesinden 5 model bekliyor: /);
+  assert.ok(!/6005/.test(m[0].govde.text));
+  assert.equal((await fotoHatirlatAdimi(o.env, ist(12, 5))).asama, "son");
+  assert.match(cagri(o.g, "sendMessage")[1].govde.text, /^⏰ Son hatırlatma: 5 modelin fotoğrafı hâlâ bekleniyor: /);
+  assert.equal(o.kuyruk.length, 0);
+  assert.equal((await fotoHatirlatAdimi(o.env, ist(13, 5))).asama, "hemra");
+  assert.equal(cagri(o.g, "sendMessage").length, 2); // Hemra'ya Selin doğrudan yazmaz: Venom / Sami yolu
+  assert.deepEqual([o.kuyruk[0].ad, o.kuyruk[0].kayit.kime, o.kuyruk[0].kayit.tur], ["giden", "hemra", "mesaj"]);
+  assert.match(o.kuyruk[0].kayit.metin, /^⏩ Merdan bugünkü fotoğraf listesine 3 saattir cevap vermedi: 5 model bekliyor \(.*\) — karar sizde\.$/);
+  assert.equal(await fotoHatirlatAdimi(o.env, ist(14, 5)), null); // bitti
+  // özet: stokta var, sitede yok (Celal ve stoğu biten hariç)
+  const oz = await selinOzet(o.env, ist(14, 10));
+  assert.equal(oz.stoktaSitedeYok, 5);
+  assert.deepEqual([oz.bugunListe.n, oz.bugunListe.gelen], [6, 0]);
+  // 2) bir modele cevap geldiyse (fotoğraf ya da /yok): gün boyu hatırlatma YOK
+  o = kur();
+  await istekAdimi(o.env, ist(10, 5));
+  const mm = JSON.parse(o.depo.get("selin:modeller"));
+  mm["6000"] = { ...mm["6000"], durum: "geldi" };
+  o.depo.set("selin:modeller", JSON.stringify(mm));
+  o.g.length = 0;
+  for (const h of [11, 12, 13, 14]) assert.equal(await fotoHatirlatAdimi(o.env, ist(h, 5)), null);
+  assert.equal(cagri(o.g, "sendMessage").length, 0); assert.equal(o.kuyruk.length, 0);
+  // 3) pazar günü hatırlatma yok (22 Ekim 2026 perşembe → +3 gün pazar)
+  o = kur();
+  await istekAdimi(o.env, ist(10, 5) + 3 * 86400);
+  o.g.length = 0;
+  assert.equal(new Date((ist(11, 5) + 3 * 86400 + 3 * 3600) * 1000).getUTCDay(), 0);
+  assert.equal(await fotoHatirlatAdimi(o.env, ist(11, 5) + 3 * 86400), null);
+  assert.equal(cagri(o.g, "sendMessage").length, 0);
+});
+
+test("17 Kasım (Patron) MAĞAZA → PELİN → SELİN: onaylı Pelin fotoğrafları arşive konup Selin'in kaydına 'geldi' olarak girer (Selin'in kendi taslak yolu); model sitedeyse eklenmez; Merdan'ın kaydı silinmez", async () => {
+  const { pelinYeniModelAdimi } = await import("./selin.js");
+  const depo = new Map(), kuyruk = { pelinYeniModel: [{ id: "3700-x", kod: "3700", fotolar: ["https://p/on.jpg", "https://p/sag.jpg"], video: null }, { id: "3557-x", kod: "3557", fotolar: ["https://p/a.jpg"] }] };
+  const g = [];
+  const env = {
+    BOT_TOKEN: "t", GITHUB_REPO: "kbabahanov-cloud/VOLONTE",
+    KAYIT: { async get(k, tur) { const v = depo.get(k); return v == null ? null : tur === "json" ? JSON.parse(v) : v; }, async put(k, v) { depo.set(k, v); }, async delete(k) { depo.delete(k); } },
+    STOK: { idFromName: () => "s", get: () => ({ fetch: async (url, init) => { const b = JSON.parse(init.body); if (url.endsWith("/kuyruk-al")) { const l = kuyruk[b.ad] || []; kuyruk[b.ad] = []; return Response.json(l); } if (url.endsWith("/kuyruk-ekle")) { (kuyruk[b.ad] = kuyruk[b.ad] || []).push(b.kayit); return Response.json({ ok: true }); } return Response.json({}); } }) },
+  };
+  depo.set("arsiv", JSON.stringify({ id: -555 }));
+  depo.set("selin:modeller", JSON.stringify({ 3700: { kaynak: "ozel", durum: "istendi", medya: [], kart: [] } })); // Merdan'ın bugünkü listesinde
+  const asil = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes("/contents/veri/urunler.json")) return Response.json({ sha: "s", content: btoa(JSON.stringify([{ kod: "3557" }])) });
+    const b = init.body ? JSON.parse(init.body) : {};
+    g.push({ metod: u.split("/").pop(), b });
+    n++;
+    return Response.json({ ok: true, result: { message_id: n, photo: [{ file_id: `k${n}`, width: 90 }, { file_id: `F${n}`, file_unique_id: `U${n}`, width: 1280, height: 1920, file_size: 9 }] } });
+  };
+  try { await pelinYeniModelAdimi(env, 1794900000); } finally { globalThis.fetch = asil; }
+  const m = JSON.parse(depo.get("selin:modeller"))["3700"];
+  assert.equal(m.durum, "geldi");
+  assert.deepEqual(m.medya.map((x) => [x.file_id, x.tur]), [["F1", "foto"], ["F2", "foto"]]);
+  assert.ok(m.pelin && m.pelin.isId === "3700-x");
+  assert.ok(g.every((x) => x.metod === "sendPhoto" && x.b.chat_id === -555 && x.b.disable_notification)); // sadece arşiv kanalına, sessiz
+  assert.ok(!JSON.parse(depo.get("selin:modeller"))["3557"]); // sitedeki model eklenmez
+  assert.match(JSON.parse(depo.get("selin:hata")).hata, /3557: model zaten sitede/);
+});
+
+test("17 Kasım (Patron) BULUT FFMPEG TETİĞİ: kuyrukta iş varsa Selin GitHub'daki işi başlatır (dispatch, ref main); iş yoksa / az önce başlatıldıysa başlatmaz", async () => {
+  const { bulutTetikle } = await import("./selin.js");
+  const depo = new Map(), cagri = [];
+  const env = { GITHUB_TOKEN: "gh", GITHUB_REPO: "kbabahanov-cloud/VOLONTE", KAYIT: { async get(k, tur) { const v = depo.get(k); return v == null ? null : tur === "json" ? JSON.parse(v) : v; }, async put(k, v) { depo.set(k, v); }, async delete(k) { depo.delete(k); } } };
+  const asil = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { cagri.push({ url: String(url), init }); return new Response(null, { status: 204 }); };
+  try {
+    assert.deepEqual(await bulutTetikle(env, 1000), { ok: false, neden: "bekleyen iş yok" });
+    assert.equal(cagri.length, 0);
+    depo.set("ffmpeg:isler", JSON.stringify([{ id: "x", islem: "kare" }]));
+    assert.deepEqual(await bulutTetikle(env, 1000), { ok: true, is: 1 });
+    assert.equal(cagri.length, 1);
+    assert.equal(cagri[0].url, "https://api.github.com/repos/kbabahanov-cloud/VOLONTE/actions/workflows/video-yazi.yml/dispatches");
+    assert.deepEqual([cagri[0].init.method, JSON.parse(cagri[0].init.body)], ["POST", { ref: "main" }]);
+    assert.equal((await bulutTetikle(env, 1100)).neden, "az önce başlatıldı"); // yedek kontrol: 4 dk dolmadan yeniden başlatmaz
+    assert.equal((await bulutTetikle(env, 1100, { hemen: true })).ok, true); // yeni iş yazıldı: hemen
+    assert.equal((await bulutTetikle(env, 1100 + 241)).ok, true); // iş hâlâ kuyrukta: 4 dk sonra yeniden
+    assert.equal(cagri.length, 3);
+  } finally { globalThis.fetch = asil; }
 });

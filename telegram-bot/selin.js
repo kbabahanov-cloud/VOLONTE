@@ -12,6 +12,16 @@
 //  SELF_URL, ANTHROPIC_MODEL, GITHUB_REPO, SITE_URL  düz metin
 //  KAYIT (ortak KV), SELIN (Durable Object: yapay zekâ adımı Kuzey Amerika'da)
 
+import { defterTg, defterKarar, defterIs, defterSatir, defterYaz, defterGelen } from "./is-defteri.js";
+import { durdurulduMu, durMesaji } from "./durdurma.js";
+import { patronaGider, venomaAktar, formAktar, venomCevabi, sahteDugme, sahteMesaj, tekKapiAcik, patronKisisel, elemanYolu, elemanFormYolu, sahteElemanDugme, sahteElemanMesaj } from "./tek-kapi.js";
+import { kartTekrarAdimi, kartTamamlaAdimi, kartIletAdimi, GUNCEL } from "./kart-tekrar.js";
+import { celalKoduMu } from "./stok.js"; // 13 Kasım (A4): Celal modelleri fotoğraf listesine ve sayıma girmez (kural 32)
+import { kuyruguAl, kuyrugaEkle } from "./venom-kopru.js";
+import { renkleriUygula } from "./site-renk.js";
+import { magazaStogu, STOK_KURALI } from "./sil.js";
+import { siteKontrol, engelKaydet, markaKesin } from "./yayin-kontrol.js";
+import { kitapOku } from "./kitap.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { kanalBilgisi, modelSecenekleri, tarihUzun } from "./ortak.js";
 import { sinirAsildiMi, harcamaEkle } from "./harcama.js";
@@ -54,10 +64,22 @@ const oku = async (env, k, bos) => (await env.KAYIT.get(k, "json")) ?? bos;
 const yazKV = (env, k, v, ttl) => env.KAYIT.put(k, JSON.stringify(v), ttl ? { expirationTtl: ttl } : undefined);
 
 async function tg(env, metod, govde, deneme = 0) {
+  if (govde && venomCevabi(metod, govde)) return govde.text ? venomaAktar(env, "selin", "sendMessage", { chat_id: env.MURAT_ID, text: `ℹ️ ${govde.text}` }) : { ok: true, result: true };
+  if (govde && (await patronaGider(env, govde.chat_id))) { const r = await venomaAktar(env, "selin", metod, govde, (m, g) => tgGercek(env, m, g)); await defterTg(env, "selin", metod, govde, r); return r; }
+  const r = await tgGercek(env, metod, govde, deneme);
+  await defterTg(env, "selin", metod, govde, r); // 9 Kasım: iş defteri (Venom her şeyi bilir)
+  return r;
+}
+// 18 Kasım (kural 100, ELEMAN KAPISI — KAPALI): en alt gönderim. Kapı bir eleman için açıksa çağrı aynı içerikle Venom'dan gider; değilse buradan.
+const tgHam = async (env, m, g) => { const r = await fetch(`https://api.telegram.org/bot${String(env.BOT_TOKEN || "").trim()}/${m}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(g) }); return r.json().catch(() => ({ ok: false, description: `HTTP ${r.status}` })); };
+async function tgGercek(env, metod, govde, deneme = 0) {
+  if (!deneme) { const el = await elemanYolu(env, "selin", metod, govde, (m, g) => tgHam(env, m, g)); if (el) return el; }
   const r = await fetch(`https://api.telegram.org/bot${String(env.BOT_TOKEN || "").trim()}/${metod}`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(govde),
   });
-  const j = await r.json();
+  // 17 Kasım: Telegram bazen bir an "error code: 502" (JSON olmayan) döner → ham hata yerine düz cevap; 5xx'te bir kez daha dene
+  const j = await r.json().catch(() => ({ ok: false, error_code: r.status, description: `Telegram geçici olarak cevap vermedi (${r.status})`, gecici: r.status >= 500 }));
+  if (j && j.gecici && !deneme) { await new Promise((ok) => setTimeout(ok, 2000)); return tgGercek(env, metod, govde, 1); }
   // Telegram "çok hızlı" derse (429) kısa bekleyip bir kez daha dene.
   const bekle = j && j.error_code === 429 && j.parameters && j.parameters.retry_after;
   if (bekle && bekle <= 15 && !deneme) {
@@ -97,6 +119,22 @@ const KILIT_MESAJI = "🔒 Siteye yükleme şu an kilitli (fotoğraflar kontrol 
 // Selin'in bütün işleri kendi Durable Object'inde ("selin") çalışır: "selin:*" kayıtları orada
 // (KV günlük yazma sınırı). Hata/durum kayıtları izlenebilsin diye KV'de kalır (depo.js).
 const selinNesne = (env) => env.SELIN.get(env.SELIN.idFromName("selin"), { locationHint: "enam" });
+// TEK KAPI (5 Kasım): Venom → Selin iç giriş (selin-giris.js "VenomKapisi"): düğme, model durumu, taslak başlat
+export async function venomMesaj(env, metin, kisi = null) {
+  const u = kisi ? sahteElemanMesaj(metin, kisi) : sahteMesaj(env, metin); // kisi: eleman kapısı (kural 100)
+  if (env.SELIN) await selinNesne(env).fetch("https://selin/guncelleme", { method: "POST", body: JSON.stringify(u) }); else await guncelleme(u, env);
+  return true;
+}
+export async function venomDugme(env, data, rid, kisi = null) {
+  const u = kisi ? sahteElemanDugme(data, kisi) : sahteDugme(env, data, rid);
+  if (env.SELIN) await selinNesne(env).fetch("https://selin/guncelleme", { method: "POST", body: JSON.stringify(u) }); else await guncelleme(u, env);
+  return true;
+}
+export async function venomSelin(env, yol, kod) {
+  if (env.SELIN) return (await selinNesne(env).fetch(`https://selin${yol}`, { method: "POST", body: JSON.stringify({ kod }) })).json();
+  const simdi = Math.floor(Date.now() / 1000);
+  return yol === "/venom/durum" ? venomModelDurumu(env, kod, simdi) : yol === "/venom/ozet" ? selinOzet(env, simdi) : venomTaslakBaslat(env, kod, simdi);
+}
 
 export default {
   async fetch(istek, env) {
@@ -148,8 +186,13 @@ export default {
   },
   async scheduled(olay, env) {
     if (!env.BOT_TOKEN) return;
+    try { await kitapOku(env, "selin"); } catch { /* 13 Kasım (kural 37): bot her çalışmada kitabın güncel sürümünü okur (ofis "kitap sürümü") */ }
     try { await patronDenemesi(env, "Selin", tg); } catch { /* */ }
+    try { await bulutTetikle(env, Math.floor(Date.now() / 1000)); } catch (e) { await env.KAYIT.put("selin:hata", JSON.stringify({ zaman: Math.floor(Date.now() / 1000), hata: `bulutTetik: ${String(e && e.message).slice(0, 200)}` }), { expirationTtl: 7 * 86400 }).catch(() => null); }
     try { await birikimAdimi(env, "selin", Math.floor(Date.now() / 1000), tg); } catch { /* bir sonraki çalışmada */ }
+    try { await kartIletAdimi(env, "selin", tg); } catch { /* 9 Kasım: Hemra'nın seçtiği kişiye kart */ }
+    try { await kartTamamlaAdimi(env, "selin", tg, Math.floor(Date.now() / 1000)); } catch { /* 10 Kasım: yarım kartları tamamla */ }
+    try { await kartTekrarAdimi(env, "selin", tg, Math.floor(Date.now() / 1000)); } catch { /* 9 Kasım: onay merdiveni; bir sonraki çalışmada */ }
     if (env.SELIN) {
       const nesne = selinNesne(env);
       const cagir = async (yol) => {
@@ -161,8 +204,10 @@ export default {
       if (duraklatildi(Math.floor(Date.now() / 1000))) return void (await nesne.fetch("https://selin/goc", { method: "POST" }));
       // Ayrı istekler: her birinin kendi istek sınırı; biri hata verirse diğerleri yine çalışır.
       // Yeni akış (28 Ekim): kanal tabanlı işler (liste, hazırlık, kare, tarama, toplu) KAPALI.
+      if (await durdurulduMu(env, "selin")) return; // 6 Kasım: durduruldu → zamanlı işler bekler
       await cagir("/cron");
       await cagir("/istek");
+      await cagir("/video-isleri");
       await cagir("/uretim");
       return;
     }
@@ -202,7 +247,12 @@ export class SelinDO {
         try { await topluAdimi(env, simdi); } catch (e) { await yazKV(env, "selin:hata", { zaman: simdi, hata: `toplu: ${String(e && e.message).slice(0, 300)}` }, 7 * 86400); }
         return new Response("ok");
       case "/istek":
-        for (const [ad, f] of Object.entries({ istekAdimi, videoKurtarAdimi, ozelHazirlaAdimi, gunSonuOzeti, siteSilAdimi })) {
+        for (const [ad, f] of Object.entries({ istekAdimi, fotoHatirlatAdimi, videoKurtarAdimi, pelinYeniModelAdimi, ozelHazirlaAdimi, gunSonuOzeti, siteSilAdimi, pelinSiteAdimi, ghTekrarAdimi })) {
+          try { await f(env, simdi); } catch (e) { await yazKV(env, "selin:hata", { zaman: simdi, hata: `${ad}: ${String(e && e.message).slice(0, 300)}` }, 7 * 86400); }
+        }
+        return new Response("ok");
+      case "/video-isleri": // 5 Kasım: video işleri ayrı istekte (Cloudflare'in istek başına 50 dış istek sınırı)
+        for (const [ad, f] of Object.entries({ siteVideoEkleAdimi, kanalVideoAdimi, videoDenetimAdimi, siteTekrarBulAdimi, selinYedekAdimi, siteDefteriAdimi })) {
           try { await f(env, simdi); } catch (e) { await yazKV(env, "selin:hata", { zaman: simdi, hata: `${ad}: ${String(e && e.message).slice(0, 300)}` }, 7 * 86400); }
         }
         return new Response("ok");
@@ -217,6 +267,9 @@ export class SelinDO {
       case "/video": return videoVer(env, url.searchParams.get("t"));
       case "/sitevideo": return siteVideo(env, url.searchParams.get("id"), istek.headers.get("x-aralik") || null);
       case "/kare-geldi": return kareGeldi(env, await istek.json().catch(() => ({})), simdi);
+      case "/venom/durum": return Response.json(await venomModelDurumu(env, (await istek.json()).kod, simdi));
+      case "/venom/ozet": return Response.json(await selinOzet(env, simdi)); // 9 Kasım
+      case "/venom/taslak": return Response.json(await venomTaslakBaslat(env, (await istek.json()).kod, simdi));
       default: await hazirlaGuvenli(env, simdi); return new Response("ok");
     }
   }
@@ -226,6 +279,7 @@ async function webhookKur(env) {
   if (!env.SELF_URL) return;
   const hedef = `${env.SELF_URL}/telegram`;
   const b = await tg(env, "getWebhookInfo", {});
+  if (!b.ok && b.gecici) return; // Telegram'ın anlık kesintisi: bağlantı zaten kurulu, bir sonraki turda yine bakılır (hata sayılmaz)
   if (b.ok && b.result.url === hedef && GUNCELLEMELER.every((g) => (b.result.allowed_updates || []).includes(g))) return;
   const r = await tg(env, "setWebhook", { url: hedef, secret_token: env.WEBHOOK_SECRET, allowed_updates: GUNCELLEMELER, max_connections: 1 });
   await yazKV(env, "selin:webhook", { zaman: Math.floor(Date.now() / 1000), ok: r.ok, hata: r.description || null });
@@ -484,6 +538,10 @@ export async function medyaTopla(env, bilgi, kod) {
 }
 
 async function aciklamaYaz(env, { kod, fotolar, tarif, yazilar, duzeltme, onceki }) {
+  // 13 Kasım (Patron, kural 60): marka kayıttan okunur — Black Rose modeline "VOLONTE modeli" yazılmaz; kesin değilse marka adı yazılmaz.
+  const mk = await markaKesin(env, kod).catch(() => null);
+  const markaAdi = mk && mk.kaynak !== "varsayılan" && mk.marka === "BLACKROSE" ? "BLACK ROSE" : mk && mk.kaynak !== "varsayılan" && mk.marka === "VOLONTE" ? "VOLONTE" : "Marka kaydı kesin olmayan";
+  const kitap = await kitapOku(env, "selin");
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 55_000 });
   const model = env.ANTHROPIC_MODEL || "claude-opus-5-5";
   const content = [];
@@ -492,7 +550,7 @@ async function aciklamaYaz(env, { kod, fotolar, tarif, yazilar, duzeltme, onceki
     type: "text",
     text: `${REHBER}
 
-VOLONTE modeli ${kod} için site metni hazırla.
+${markaAdi} modeli ${kod} için site metni hazırla.
 Katalog tarifi: ${tarif || "yok"}
 Kanal alt yazıları: ${yazilar.slice(0, 3).join(" | ").slice(0, 1200) || "yok"}
 ${onceki ? `Önceki taslak: ${JSON.stringify(onceki)}` : ""}
@@ -502,7 +560,7 @@ Aynı fotoğrafın tekrarı (aynı kare/aynı poz, yeniden yüklenmiş ya da bir
 kategori: katalog tarifine ve fotoğraflara bakarak tek birini seç: ${KATEGORILER.map((k) => `${k} (${KATEGORI_ADI[k]})`).join(", ")}. Gece/özel gün elbisesi evening; iki ya da üç parça uyumlu set sets; tek parça üst-alt birleşik jumpsuits.`,
   });
   const r = await client.beta.messages.create({
-    model, max_tokens: 3000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    model, max_tokens: 3000, system: kitap, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
     output_config: {
       effort: "low",
       format: {
@@ -692,7 +750,15 @@ async function onayKartiGonder(env, kod) {
 
 // ---------- 3) Siteye yükleme (GitHub, tek commit) ----------
 
-async function gh(env, yol, secenek = {}) {
+export const ghGecici = (e) => /GitHub (500|502|503|504)\b/.test(String((e && e.message) || e));
+async function gh(env, yol, secenek = {}, deneme = 0) {
+  try { return await ghTek(env, yol, secenek); } catch (e) {
+    if (!ghGecici(e) || deneme >= 2 || env.GH_BEKLEME === 0) throw e;
+    await new Promise((r) => setTimeout(r, deneme ? 3000 : 1000)); // GitHub blob/ağaç/commit aynı içerikle tekrar yazılabilir (zararsız)
+    return gh(env, yol, secenek, deneme + 1);
+  }
+}
+async function ghTek(env, yol, secenek = {}) {
   const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}${yol}`, {
     ...secenek,
     headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: "application/vnd.github+json", "user-agent": "volonte-selin", "x-github-api-version": "2022-11-28", ...(secenek.body ? { "content-type": "application/json" } : {}) },
@@ -752,7 +818,15 @@ async function siteVerisi(env) {
 const b64Metin = (s) => btoa(unescape(encodeURIComponent(s)));
 
 // dosyalar: [{ yol, b64 }] (null b64 = sil) + yeni ürün listesi → tek commit
+// 4 Kasım (Patron): FİYAT açık depoya YAZILMAZ (depo herkese açık); fiyatın tek kaynağı Vegawin (Sami'nin deposu, gizli).
+export const fiyatsiz = (liste) => (liste || []).map(({ fiyat, ...u }) => u);
 export async function siteyeYaz(env, dosyalar, liste, mesaj) {
+  if (await durdurulduMu(env, "selin")) throw new Error(await durMesaji(env, "selin"));
+  liste = fiyatsiz(liste);
+  // 6 Kasım (Patron): VENOM KONTROLÜ — aynı fotoğraf/video iki kez konmaz, kolaj konmaz, açıklamada fiyat varsa site yazılmaz
+  const k = siteKontrol(liste, dosyalar);
+  if (!k.ok) { await engelKaydet(env, "selin", "site", k.sorunlar); throw new Error(`Venom kontrolü: ${k.sorunlar.join("; ")}`); }
+  if (k.notlar.length) { liste = k.liste; dosyalar = k.dosyalar; const l = (await env.KAYIT.get("venom:kontrol:site", "json").catch(() => null)) || []; await env.KAYIT.put("venom:kontrol:site", JSON.stringify([...l, { zaman: Math.floor(Date.now() / 1000), notlar: k.notlar }].slice(-30)), { expirationTtl: 7 * 86400 }).catch(() => null); }
   const ref = await gh(env, "/git/ref/heads/main");
   const sonCommit = await gh(env, `/git/commits/${ref.object.sha}`);
   const agac = [];
@@ -767,6 +841,12 @@ export async function siteyeYaz(env, dosyalar, liste, mesaj) {
   const yeniAgac = await gh(env, "/git/trees", { method: "POST", body: JSON.stringify({ base_tree: sonCommit.tree.sha, tree: agac }) });
   const commit = await gh(env, "/git/commits", { method: "POST", body: JSON.stringify({ message: mesaj, tree: yeniAgac.sha, parents: [ref.object.sha] }) });
   await gh(env, "/git/refs/heads/main", { method: "PATCH", body: JSON.stringify({ sha: commit.sha }) });
+  try { await siteDefteriYenile(env, Math.floor(Date.now() / 1000), { liste }); } catch { /* gece yeniden sayılır */ } // 6 Kasım: defter anında
+  await defterIs(env, "selin", `site: ${String(mesaj).replace(/^Selin: /, "").slice(0, 160)}`); // 9 Kasım: iş defteri
+  { // 13 Kasım (TEK DEFTER): ekleme / kaldırma / gizleme ayrı türlerde de yazılır (özet satırı aynen kalır)
+    const mm = String(mesaj), tur = /kald[ıi]r[ıi]ld[ıi]/i.test(mm) ? "site-kaldirma" : /stok güncellemesi|gizlen/i.test(mm) ? "site-gizleme" : /eklendi|siteye geri|yüklendi/i.test(mm) ? "site-ekleme" : null;
+    if (tur) await defterYaz(env, { zaman: Math.floor(Date.now() / 1000), bot: "selin", tur, ozet: mm.replace(/^Selin: /, "").slice(0, 200), kod: (mm.match(/(?<![\d.,:])\d{3,5}(?![\d.,:])/) || [])[0] || null }).catch(() => null);
+  }
   return commit.sha;
 }
 
@@ -786,14 +866,17 @@ export async function siteStokEsitle(env, simdi) {
   const yeni = liste.map((u) => {
     const st = stok[u.kod];
     if (!st) return u; // Vegawin'de yok: dokunulmaz
-    const fiyat = st.fiyat ?? u.fiyat ?? null;
     const gizli = Boolean(st.gizli);
-    if (fiyat === (u.fiyat ?? null) && gizli === Boolean(u.gizli)) return u;
-    degisen.push(`${u.kod}${gizli !== Boolean(u.gizli) ? (gizli ? " gizlendi" : " yeniden görünür") : ""}${fiyat !== (u.fiyat ?? null) ? ` ${fiyat} $` : ""}`);
-    return { ...u, fiyat, gizli };
+    // 13 Kasım (Patron, A3): stoğu BİTEN model sitede "SOLD OUT" yazısıyla görünür kalır (bitti); "Sil" ile gizlenen model görünmez.
+    // "gizli" alanı botlar için aynen kalır (stoksuz model önerilmez / paylaşılmaz); siteyi sadece "bitti" alanı değiştirir.
+    const bitti = Boolean(gizli && st.silindi === false && !(st.toplam > 0));
+    if (gizli === Boolean(u.gizli) && bitti === Boolean(u.bitti) && !("fiyat" in u)) return u;
+    degisen.push(`${u.kod}${gizli !== Boolean(u.gizli) ? (gizli ? (bitti ? " stoğu bitti (sitede SOLD OUT)" : " gizlendi") : " yeniden görünür") : bitti !== Boolean(u.bitti) ? (bitti ? " sitede SOLD OUT olarak görünür" : " SOLD OUT kalktı") : " (fiyat alanı kaldırıldı)"}`);
+    const { fiyat, bitti: _eski, ...temiz } = u; // fiyat açık depoya yazılmaz (4 Kasım)
+    return { ...temiz, gizli, ...(bitti ? { bitti: true } : {}) };
   });
   if (!degisen.length) return;
-  await siteyeYaz(env, [], yeni, `Selin: Vegawin stok/fiyat güncellemesi (${degisen.length} model)`);
+  await siteyeYaz(env, [], yeni, `Selin: Vegawin stok güncellemesi (${degisen.length} model)`);
   await notEkle(env, `Site güncellendi (Vegawin): ${degisen.slice(0, 10).join(", ")}${degisen.length > 10 ? " …" : ""}`);
 }
 
@@ -825,10 +908,19 @@ async function siteyeYukle(env, kod, kim, simdi) {
     kod, baslik: t.baslik, kategori: t.kategori, aciklama: { en: t.aciklama.en, fr: t.aciklama.fr, pt: t.aciklama.pt },
     bedenler: t.bedenler, fotolar: dosyalar.map((d) => d.yol),
     videolar: t.kaynak === "ozel" ? t.videolar.filter((v) => !(v.boyut > VIDEO_SINIR)).map((v) => `selin/${kod}/${v.id}`) : t.videolar.map((v) => `${bilgi.kanal.kullanici}/${v.id}`),
-    fiyat: st ? st.fiyat : t.fiyat ?? null, // Vegawin satış fiyatı ($)
-    gizli: Boolean(st && st.gizli),        // stoğu bitince sitede görünmez (kayıt silinmez)
+    gizli: Boolean(st && st.gizli),        // stoksuz / silinmiş (botlar için); stoğu biten model sitede "SOLD OUT" görünür (bitti)
+    ...(st && st.gizli && st.silindi === false && !(st.toplam > 0) ? { bitti: true } : {}),
     eklenme: gunAnahtari(simdi),
   };
+  // 5 Kasım (3627 bordo sitede kayboldu): yeniden onayda sitedeki PELİN fotoğrafları ve PELİN videoları korunur
+  const eski = liste.find((u) => u.kod === kod);
+  if (eski) {
+    const pf = (eski.fotolar || []).filter((f) => /\/pelin-[^/]+\.jpg$/.test(f) && !urun.fotolar.includes(f));
+    const pv = (eski.videolar || []).filter((v) => new RegExp(`^selin/${kod}/1\\d\\d+$`).test(v) && !urun.videolar.includes(v));
+    if (pf.length) urun.fotolar.splice(Math.min(1, urun.fotolar.length), 0, ...pf);
+    if (pv.length) urun.videolar = [...pv, ...urun.videolar];
+    if ((eski.renkler || []).length) { const r = renkleriUygula({ ...urun, renkler: [] }, eski.renkler); if (r.degisti) Object.assign(urun, { renkler: r.urun.renkler, aciklama: r.urun.aciklama }); }
+  }
   const yeniListe = [urun, ...liste.filter((u) => u.kod !== kod)];
   await siteyeYaz(env, dosyalar, yeniListe, `Selin: ${kod} siteye eklendi (onaylayan: ${kim})`);
   modeller[kod] = { ...modeller[kod], durum: "sitede", zaman: simdi, onaylayan: kim };
@@ -836,11 +928,67 @@ async function siteyeYukle(env, kod, kim, simdi) {
   return `${env.SITE_URL}/#model/${encodeURIComponent(kod)}`;
 }
 
+// ---------- 6 Kasım (Patron): GitHub 500/502 → vazgeçme; 10 dk ve 30 dk sonra kendiliğinden tekrar ----------
+// Kuyruk "selin:ghTekrar" = [{ id, tur: "onay"|"pelinSite", kod, kim, chat, kartlar, x, asama: 0|1, zaman (ilk hata), sonraki }]
+// Başarınca onaylayana "✅ yüklendi"; iki tekrar da olmazsa TEK uyarı + KV "venom:selinGithub" (Venom akşam raporu).
+export const GH_TEKRAR_DK = [10, 30];
+export async function ghTekrarEkle(env, is, simdi) {
+  const l = await oku(env, "selin:ghTekrar", []);
+  const id = `${is.tur}:${is.kod}`;
+  if (l.some((y) => y.id === id)) return false; // aynı iş zaten bekliyor
+  await yazKV(env, "selin:ghTekrar", [...l, { ...is, id, asama: 0, zaman: simdi, sonraki: simdi + GH_TEKRAR_DK[0] * 60 }], 2 * 86400);
+  return true;
+}
+async function ghKayit(env, kayit) {
+  const l = (await env.KAYIT.get("venom:selinGithub", "json").catch(() => null)) || [];
+  await env.KAYIT.put("venom:selinGithub", JSON.stringify([...l, kayit].slice(-30)), { expirationTtl: 7 * 86400 }).catch(() => null);
+}
+export async function ghTekrarAdimi(env, simdi) {
+  const l = await oku(env, "selin:ghTekrar", []);
+  const vakti = l.filter((y) => y.sonraki <= simdi);
+  if (!vakti.length) return;
+  const kalan = l.filter((y) => y.sonraki > simdi);
+  for (const y of vakti) {
+    const dk = GH_TEKRAR_DK[y.asama];
+    try {
+      if (y.tur === "onay") {
+        const m = (await oku(env, "selin:modeller", {}))[y.kod];
+        if (m && m.durum === "sitede" && (m.zaman || 0) > y.zaman) continue; // bu arada elle yüklenmiş
+        const link = await siteyeYukle(env, y.kod, y.kim, simdi);
+        try { await yeniModelBildir(env, y.kod, y.kim, simdi); } catch { /* site yine tamam */ }
+        for (const [k, id] of y.kartlar || []) await tg(env, "editMessageText", { chat_id: k, message_id: id, text: `✅ ${y.kod} siteye eklendi (${y.kim}). Sayfa 1–2 dakikada yayında:\n${link}`, disable_web_page_preview: true }).catch(() => null);
+        if (y.chat) await tg(env, "sendMessage", { chat_id: y.chat, text: `✅ ${y.kod} yüklendi — GitHub hatası geçti, ${dk} dk sonra kendim tekrar denedim.\n${link}`, disable_web_page_preview: true }).catch(() => null);
+      } else if (y.tur === "pelinSite") {
+        await pelinSiteIsle(env, [{ ...y.x, deneme: 99, ghTekrar: true }], simdi, { firlat: true });
+      }
+      await ghKayit(env, { zaman: simdi, kod: y.kod, tur: y.tur, durum: "yuklendi", dk, hata: y.hata });
+    } catch (e) {
+      const hata = String((e && e.message) || e).slice(0, 160);
+      if (ghGecici(e) && y.asama + 1 < GH_TEKRAR_DK.length) { kalan.push({ ...y, asama: y.asama + 1, hata, sonraki: y.zaman + GH_TEKRAR_DK[y.asama + 1] * 60 }); continue; }
+      const metin = `⚠️ ${y.kod} siteye yüklenemedi: GitHub hâlâ hata veriyor (${hata}). 10 ve 30 dk sonra tekrar denedim, olmadı.${y.tur === "onay" ? " Taslak duruyor; sonra tekrar onaylayabilirsiniz." : ""}`;
+      if (y.chat) await tg(env, "sendMessage", { chat_id: y.chat, text: metin }).catch(() => null);
+      else for (const k of await sahipler(env)) await tg(env, "sendMessage", { chat_id: k, text: metin }).catch(() => null);
+      await ghKayit(env, { zaman: simdi, kod: y.kod, tur: y.tur, durum: "yuklenemedi", hata });
+    }
+  }
+  await yazKV(env, "selin:ghTekrar", kalan, 2 * 86400);
+}
+
+// Kemal'e haber (kullanıcı kararı 31 Ekim): siteye yeni eklenen model sıra beklemeden "🆕 YENİ MODEL" önizlemesiyle
+// SADECE Patron'a gider; ✅ ile hemen kanala (günlük 10'a sayılmaz). Kuyruk ortak KV'de: "venom:yeniModel".
+async function yeniModelBildir(env, kod, kim, simdi) {
+  const s = (await env.KAYIT.get("venom:yeniModel", "json")) || [];
+  if (!s.some((x) => x.kod === kod)) s.push({ kod, kim, zaman: simdi });
+  await env.KAYIT.put("venom:yeniModel", JSON.stringify(s.slice(-30)));
+}
+
 async function sitedenKaldir(env, kod, kim, simdi) {
   const { liste } = await siteVerisi(env);
   const urun = liste.find((u) => u.kod === kod);
   if (!urun) return false;
-  await siteyeYaz(env, urun.fotolar.map((yol) => ({ yol, b64: null })), liste.filter((u) => u.kod !== kod), `Selin: ${kod} siteden kaldırıldı (${kim})`);
+  // 2 Kasım ("Sil" kuralı): kayıt saklanır ve fotoğraf dosyaları depoda kalır → "/geri <kod>" ile siteye aynen geri konabilir
+  await yazKV(env, `selin:silinen:${kod}`, { urun, kim, zaman: simdi });
+  await siteyeYaz(env, [], liste.filter((u) => u.kod !== kod), `Selin: ${kod} siteden kaldırıldı (${kim})`);
   const modeller = await oku(env, "selin:modeller", {});
   modeller[kod] = { ...(modeller[kod] || {}), durum: "kaldirildi", zaman: simdi };
   await yazKV(env, "selin:modeller", modeller);
@@ -871,7 +1019,7 @@ export async function siteVideo(env, id, aralik) {
     const r = await tg(env, "forwardMessage", { chat_id: arsiv.id, from_chat_id: kanal.id, message_id: Number(id), disable_notification: true });
     const m = r.ok && (r.result.video || r.result.animation);
     if (!m) return new Response("video değil", { status: 404 });
-    v = { file_id: m.file_id, boyut: m.file_size || 0, w: m.width || 0, h: m.height || 0 };
+    v = { file_id: m.file_id, boyut: m.file_size || 0, w: m.width || 0, h: m.height || 0, uid: m.file_unique_id || null };
     await yazKV(env, `selin:vid:${id}`, v);
   }
   if (v.boyut > VIDEO_SINIR) return new Response("büyük", { status: 413 });
@@ -1180,23 +1328,37 @@ const ISTEK_SAATI = 10;
 const GUN_SONU_SAATI = 20;
 // Önce: önizlemede fotoğrafı karışan 24 model + sitedeki 4 model (yeni yolla baştan), sonra stoktaki diğerleri.
 const ONCELIKLI = ["3183", "3186", "3322", "3335", "3360", "3403", "3407", "3411", "3429", "3439", "3475", "3481", "3506", "3520", "3558", "3565", "3567", "3577", "3578", "3583", "3592", "3593", "3618", "4211", "3563", "3279", "3595", "3448"];
-const OZEL_ACIK = ["istendi", "geldi", "onayda", "yukleniyor", "sitede", "gonderilemedi", "eklenmeyecek"];
+const OZEL_ACIK = ["istendi", "geldi", "onayda", "yukleniyor", "sitede", "gonderilemedi", "eklenmeyecek", "bekliyor", "bulunamiyor"];
+// 5 Kasım (Patron): liste HEP 30 — fotoğrafı gelen (ya da /yok denen) modelin yerine gün içinde yeni kod eklenir (en sık 30 dk'da bir,
+// 0091'e kısa ek mesaj). Gelmeyen model kaybolmaz: 20:00'de "bekliyor" → ertesi gün listenin başında; 3 gün üst üste gelmezse
+// "bulunamiyor" + Patron'a rapor (Sami'nin Vegawin stoğuyla). Havuz sırası: bekliyor → yeni (stokta, sitede değil) → eski gönderilemedi.
+const EK_ARALIK = 30 * 60;
+export const KACIRMA_SINIRI = 3;
 const BEDEN_KELIME = [[/k[üu][çc][üu]k/i, "k"], [/b[üu]y[üu]k/i, "b"], [/ik[iı]s[iı]/i, "i"]];
 
 const sahipler = async (env) => [...new Set([...kimlikler(env.SAHIP_IDS), ...kimlikler(await env.KAYIT.get("selin:sahip"))])];
 const ozelMi = (m) => Boolean(m && m.kaynak === "ozel");
 
-export async function istekAdaylari(env, modeller) {
-  const stok = await stokIste2(env, "/stoktakiler");
+// Sitede olan modeller (hangi yolla yüklenmiş olursa olsun) fotoğraf isteğine GİRMEZ (2 Kasım düzeltmesi: eski yolla —
+// kanaldan — siteye girenler tekrar isteniyordu ve kayıtları "istendi"ye dönüyordu). Gizli (stoğu bitmiş) olanlar da sitede sayılır.
+async function sitedekiKodlar(env) {
+  const { liste } = await siteVerisi(env);
+  return new Set(liste.map((u) => String(u.kod)));
+}
+export async function istekAdaylari(env, modeller, sitede = new Set()) {
+  const stok = (await stokIste2(env, "/stoktakiler")).filter((r) => !celalMi(r)); // 13 Kasım (Patron, A4): Celal modelleri listeye ve sayıma girmez
   const kodlar = stok.map((r) => String(r.kod));
-  const uygun = (k) => !(ozelMi(modeller[k]) && OZEL_ACIK.includes(modeller[k].durum));
-  const oncelik = ONCELIKLI.filter((k) => kodlar.includes(k) && uygun(k));
-  const diger = kodlar.filter((k) => !ONCELIKLI.includes(k) && uygun(k)).sort((a, b) => Number(b) - Number(a) || b.localeCompare(a));
+  const uygun = (k) => !sitede.has(k) && !(modeller[k] && modeller[k].durum === "sitede") && !(ozelMi(modeller[k]) && OZEL_ACIK.includes(modeller[k].durum));
+  // 9 Kasım (Patron): Venom'un model kartında "fotoğraf yok" çıkan modeller listenin EN BAŞINA (KV "venom:selinFotoIste", 14 gün)
+  const venomIste = ((await env.KAYIT.get("venom:selinFotoIste", "json").catch(() => null)) || []).filter((x) => Date.now() / 1000 - (x.zaman || 0) < 14 * 86400).map((x) => String(x.kod));
+  const oncelik = [...new Set([...venomIste.filter((k) => kodlar.includes(k) && uygun(k)), ...ONCELIKLI.filter((k) => kodlar.includes(k) && uygun(k))])];
+  const diger = kodlar.filter((k) => !ONCELIKLI.includes(k) && !venomIste.includes(k) && uygun(k)).sort((a, b) => Number(b) - Number(a) || b.localeCompare(a));
   // Celal'in modelleri (Vegawin kodu "CELAL" ile biten; köprü sadece işaret gönderir): listede EN SONA (kullanıcı kararı 30 Ekim).
   const celal = new Set(stok.filter((r) => r.tedarikci === "CELAL").map((r) => String(r.kod)));
   const sirali = [...oncelik, ...diger];
-  return { kodlar: sirali, celal };
+  return { kodlar: sirali, celal, stoktaki: kodlar };
 }
+const celalMi = (r) => Boolean(r) && (r.tedarikci === "CELAL" || celalKoduMu(r.kod)); // köprü işareti + Patron'un listesi
 async function stokIste2(env, yol, govde = {}) {
   if (!env.STOK) return [];
   try {
@@ -1207,23 +1369,243 @@ async function stokIste2(env, yol, govde = {}) {
   }
 }
 
+// İstek havuzu: dünden kalan "bekliyor" (çok kaçırılan önce) → yeni adaylar → eski "gönderilemedi" (/yok denenler hariç)
+export function istekHavuzu(modeller, sitede, yeni, stoktaki, haric = new Set()) {
+  const ac = (k, d) => !sitede.has(k) && !haric.has(k) && modeller[k] && ozelMi(modeller[k]) && modeller[k].durum === d;
+  const bekliyor = stoktaki.filter((k) => ac(k, "bekliyor")).sort((a, b) => (modeller[b].kacirma || 0) - (modeller[a].kacirma || 0) || Number(b) - Number(a));
+  const eski = stoktaki.filter((k) => ac(k, "gonderilemedi") && !modeller[k].yokDendi).sort((a, b) => Number(b) - Number(a));
+  // 13 Kasım (Patron, A4): cevaplanmayan model listeden DÜŞMEZ — eskiden "bulunamıyor" olanlar da yeniden istenir (/yok denenler hariç)
+  const takili = stoktaki.filter((k) => ac(k, "bulunamiyor") && !modeller[k].yokDendi).sort((a, b) => Number(b) - Number(a));
+  return [...new Set([...bekliyor, ...yeni.filter((k) => !haric.has(k)), ...eski, ...takili])];
+}
+const listeKisileri = async (env) => { const s = kimlikler(await env.KAYIT.get("selin:sahip")); return s.length ? s : sahipler(env); }; // 0091
+// Gün içi tamamlama: açık ("istendi") model sayısı 30'un altına düşünce havuzdan eklenir
+export async function listeTamamla(env, gun, ist, simdi) {
+  if (simdi - (ist.ekZaman || ist.zaman || 0) < EK_ARALIK) return;
+  const modeller = await oku(env, "selin:modeller", {});
+  const aktif = (ist.kodlar || []).filter((k) => modeller[k] && ozelMi(modeller[k]) && modeller[k].durum === "istendi");
+  const gerek = GUNLUK_ISTEK - aktif.length;
+  ist.ekZaman = simdi;
+  if (gerek <= 0) return yazKV(env, `selin:istek:${gun}`, ist, 30 * 86400);
+  let sitede; try { sitede = await sitedekiKodlar(env); } catch { return; }
+  const { kodlar, celal, stoktaki } = await istekAdaylari(env, modeller, sitede);
+  const ek = istekHavuzu(modeller, sitede, kodlar, stoktaki, new Set(ist.kodlar || [])).slice(0, gerek);
+  if (!ek.length) return yazKV(env, `selin:istek:${gun}`, ist, 30 * 86400);
+  const sirali = [...ek.filter((k) => !celal.has(k)), ...ek.filter((k) => celal.has(k))];
+  for (const k of sirali) modeller[k] = { ...(modeller[k] || {}), kaynak: "ozel", durum: "istendi", istenme: simdi, medya: [], kart: [] };
+  await yazKV(env, "selin:modeller", modeller);
+  ist.kodlar = [...(ist.kodlar || []), ...sirali];
+  ist.eklenen = [...(ist.eklenen || []), ...sirali];
+  await yazKV(env, `selin:istek:${gun}`, ist, 30 * 86400);
+  const metin = `➕ Listeye eklenenler (${sirali.length}): ${sirali.join(", ")}\nBugün açık ${aktif.length + sirali.length} model. Aynı kural: 📎 Dosya olarak + "kod Küçük/Büyük/İkisi de"; gönderemeyeceğiniz: /yok kod`;
+  for (const k of await listeKisileri(env)) await tg(env, "sendMessage", { chat_id: k, text: metin });
+}
+
 // 10:00 — günün istek listesi (bir kez). Sahiplere (0091 hesabı + Merdan: SAHIP_IDS) gider; Celal'in modelleri en sonda.
+// Tek seferlik (5 Kasım, Patron): KV "venom:selinIstekTekrar" = { gun } → o günün istek listesi AYNI BİÇİMDE yeniden gönderilir
+// (sadece /sahip ile kayıtlı hesaplara = 0091; SAHIP_IDS'teki Merdan'a tekrar gitmez). Model durumları DEĞİŞMEZ.
+// Sonuç (kodlar + her modelin durumu) "venom:selinIstekTekrarSonuc".
+// VENOM (5 Kasım): bir model neden taslak çıkmadı / nerede? + taslak başlat (fotoğrafı gelmişse)
+// 9 Kasım (Patron): Venom "Selin, şu an ne durumda?" — bugünkü fotoğraf listesi, durumlar, GÖNDERİLEMEYENLER (kod + sebep)
+const TAKILAN_SEBEP = { gonderilemedi: "eski listede fotoğraf gelmedi", bulunamiyor: "3 gün üst üste fotoğraf gelmedi", hazirlanamadi: "taslak hazırlanamadı (hata)", istendi: "fotoğraf istendi, gelmedi", bekliyor: "dün gelmedi, bugün tekrar istendi" };
+export async function selinOzet(env, simdi) {
+  const modeller = await oku(env, "selin:modeller", {});
+  const say = {};
+  for (const m of Object.values(modeller)) if (m && m.durum) say[m.durum] = (say[m.durum] || 0) + 1;
+  const ist = await oku(env, `selin:istek:${gunAnahtari(simdi)}`, null);
+  const takilan = Object.entries(modeller).filter(([, m]) => m && ["gonderilemedi", "bulunamiyor", "hazirlanamadi"].includes(m.durum))
+    .map(([kod, m]) => ({ kod, durum: m.durum, sebep: [TAKILAN_SEBEP[m.durum], m.not].filter(Boolean).join(" — ") })).slice(0, 40);
+  // 9 Kasım (sert müdür E): fotoğrafı istenip henüz gelmeyen stok modelleri (Venom görevi)
+  const fotoBekleyen = Object.entries(modeller).filter(([, m]) => m && ["istendi", "bekliyor"].includes(m.durum)).map(([kod]) => kod).slice(0, 60);
+  // 13 Kasım (iş bekçisi): bugünkü liste gitti mi, kaç modelin fotoğrafı geldi (cevapsız kalan sorun değildir — kural 59)
+  const bugunListe = ist ? { n: (ist.kodlar || []).length, zaman: ist.zaman || null, gelen: (ist.kodlar || []).filter((k) => modeller[k] && !["istendi", "bekliyor"].includes(modeller[k].durum)).length } : null;
+  // 13 Kasım (Patron): 20:00 raporu — "Stokta var, sitede yok: X model" (Celal hariç)
+  let stoktaSitedeYok = null;
+  try { const sitede = await sitedekiKodlar(env); stoktaSitedeYok = (await stokIste2(env, "/stoktakiler")).filter((r) => !celalMi(r) && !sitede.has(String(r.kod))).length; } catch { stoktaSitedeYok = null; }
+  return { stoktaSitedeYok, bugunListe, bugunIstenen: ist ? (ist.kodlar || []).length : 0, durumlar: say, onayda: Object.entries(modeller).filter(([, m]) => m && m.durum === "onayda").map(([k]) => k), takilan, fotoBekleyen };
+}
+export async function venomModelDurumu(env, kod, simdi) {
+  kod = String(kod || "").replace(/\D/g, "");
+  const modeller = await oku(env, "selin:modeller", {});
+  const m = modeller[kod] || null;
+  const ist = await oku(env, `selin:istek:${gunAnahtari(simdi)}`, null);
+  let sitede = null; try { sitede = (await sitedekiKodlar(env)).has(kod); } catch { /* */ }
+  const st = (await stokBilgisi(env, [kod]))[kod] || null;
+  const foto = m && m.medya ? m.medya.filter((y) => y.tur === "foto").length : 0, video = m && m.medya ? m.medya.filter((y) => y.tur === "video").length : 0;
+  const ACIKLAMA = { istendi: "fotoğraf istendi, henüz gelmedi", bekliyor: "dün fotoğraf gelmedi, bugün tekrar listede", bulunamiyor: "3 gün üst üste fotoğraf gelmedi (bulunamıyor)", gonderilemedi: "eski listede gelmedi (gönderilemedi)", geldi: "fotoğraf geldi, taslak hazırlanıyor/sırada", onayda: "taslak hazır, onay bekliyor", hazirlanamadi: "taslak 3 denemede hazırlanamadı (hata)", sitede: "sitede", yukleniyor: "siteye yükleniyor", eklenmeyecek: "eklenmeyecek denildi" };
+  return { kod, durum: m ? m.durum : null, aciklama: m ? ACIKLAMA[m.durum] || m.durum : "Selin'in kaydında yok (hiç istenmemiş)", bugunListede: Boolean(ist && (ist.kodlar || []).includes(kod)), kacirma: (m && m.kacirma) || 0, foto, video, hata: (m && m.hata) || 0, sitede, stok: st ? Math.max(0, st.toplam || 0) : null, gizli: st ? Boolean(st.gizli) : null };
+}
+export async function venomTaslakBaslat(env, kod, simdi) {
+  kod = String(kod || "").replace(/\D/g, "");
+  const modeller = await oku(env, "selin:modeller", {});
+  const m = modeller[kod];
+  if (!m || !ozelMi(m) || !(m.medya || []).some((y) => y.tur === "foto")) return { ok: false, mesaj: `${kod}: Selin'de bu modelin fotoğrafı yok; önce fotoğraf gelmeli (0091'den "Dosya olarak", yazı "${kod} Küçük/Büyük").` };
+  if (["sitede", "yukleniyor"].includes(m.durum)) return { ok: false, mesaj: `${kod} zaten sitede.` };
+  modeller[kod] = { ...m, durum: "geldi", hata: 0, sonMedya: 0, bildirildi: true };
+  await yazKV(env, "selin:modeller", modeller);
+  try { await ozelHazirla(env, kod, simdi, null); } catch (e) { return { ok: false, mesaj: `${kod}: taslak hazırlanamadı (${String(e && e.message).slice(0, 120)})` }; }
+  const d = (await oku(env, "selin:modeller", {}))[kod] || {};
+  return { ok: d.durum === "onayda", mesaj: d.durum === "onayda" ? `${kod}: taslak hazır; onay kartı Venom'a geldi.` : `${kod}: taslak durumu "${d.durum}".` };
+}
+// Tek seferlik SALT OKUMA (Claude Code): KV "venom:selinDurumDok" → model durumları + bugünkü aday sayısı "venom:selinDurumDokSonuc"
+async function durumDokum(env) {
+  if (!(await env.KAYIT.get("venom:selinDurumDok"))) return false;
+  await env.KAYIT.delete("venom:selinDurumDok");
+  const modeller = await oku(env, "selin:modeller", {});
+  let sitede = new Set(); try { sitede = await sitedekiKodlar(env); } catch { /* */ }
+  const stok = await stokIste2(env, "/stoktakiler");
+  const { kodlar } = await istekAdaylari(env, modeller, sitede);
+  const durum = {};
+  for (const [k, m] of Object.entries(modeller)) if (m && ozelMi(m)) durum[k] = { d: m.durum, i: m.istenme || null };
+  const simdi0 = Math.floor(Date.now() / 1000), listeler = {}; // 6 Kasım: son 5 günün listeleri (tekrar isteme teşhisi)
+  for (let i = 0; i < 5; i++) { const g = gunAnahtari(simdi0 - i * 86400); const ist = await oku(env, `selin:istek:${g}`, null); if (ist) listeler[g] = { zaman: ist.zaman || null, kodlar: ist.kodlar || [], eklenen: ist.eklenen || [], ek: ist.ek || null }; }
+  await env.KAYIT.put("venom:selinDurumDokSonuc", JSON.stringify({ zaman: Math.floor(Date.now() / 1000), stoktaki: stok.map((r) => String(r.kod)), sitede: [...sitede], aday: kodlar, durum, listeler, sahipSayisi: kimlikler(await env.KAYIT.get("selin:sahip")).length }), { expirationTtl: 86400 });
+  return true;
+}
+async function istekTekrarAdimi(env, simdi) {
+  const t = await env.KAYIT.get("venom:selinIstekTekrar", "json");
+  if (!t) return false;
+  await env.KAYIT.delete("venom:selinIstekTekrar");
+  const gun = t.gun || gunAnahtari(simdi);
+  let ist = await oku(env, `selin:istek:${gun}`, null);
+  const modeller = await oku(env, "selin:modeller", {});
+  const stok = await stokIste2(env, "/stoktakiler");
+  // 5 Kasım: günün listesi boşsa (bütün stok ya sitede ya "gönderilemedi") → "gönderilemedi" modellerden normal sırayla N tanesi
+  // yeniden istenir (durum "istendi", bugünün listesine yazılır; 20:00 özetine girer)
+  if (t.bekleyenler && !((ist && ist.kodlar) || []).length) {
+    let sitede = new Set(); try { sitede = await sitedekiKodlar(env); } catch { /* */ }
+    const stoktaki = stok.map((r) => String(r.kod));
+    const uygun = (k) => !sitede.has(k) && modeller[k] && ozelMi(modeller[k]) && modeller[k].durum === "gonderilemedi";
+    const sirali = [...ONCELIKLI.filter((k) => stoktaki.includes(k) && uygun(k)), ...stoktaki.filter((k) => !ONCELIKLI.includes(k) && uygun(k)).sort((x, y) => Number(y) - Number(x) || y.localeCompare(x))].slice(0, Number(t.bekleyenler) || GUNLUK_ISTEK);
+    const ck = new Set(stok.filter((r) => r.tedarikci === "CELAL").map((r) => String(r.kod)));
+    const secilen = [...sirali.filter((k) => !ck.has(k)), ...sirali.filter((k) => ck.has(k))];
+    if (!t.kuru) {
+      for (const k of secilen) modeller[k] = { ...modeller[k], durum: "istendi", istenme: simdi, tekrar: (modeller[k].tekrar || 0) + 1 };
+      await yazKV(env, "selin:modeller", modeller);
+    }
+    ist = { kodlar: secilen, zaman: simdi, tekrarIstek: true };
+    if (!t.kuru) await yazKV(env, `selin:istek:${gun}`, ist, 30 * 86400);
+  }
+  const kodlar = (ist && ist.kodlar) || [];
+  const celalKume = new Set(stok.filter((r) => r.tedarikci === "CELAL").map((r) => String(r.kod)));
+  const kime = kimlikler(await env.KAYIT.get("selin:sahip"));
+  const normal = kodlar.filter((k) => !celalKume.has(k)), celal = kodlar.filter((k) => celalKume.has(k));
+  const metin = [
+    `🌸 (Tekrar) Bugün ${kodlar.length} model istiyorum (Vegawin'de stokta):`,
+    normal.join(", "),
+    ...(celal.length ? ["", `👤 Celal'in modelleri (en son): ${celal.join(", ")}`] : []),
+    "",
+    "Her model için fotoğrafları 📎 → Dosya olarak gönderin (kalite düşmesin), videoyu da ekleyin.",
+    "Yazıya kod ve beden: \"3503 Küçük\" · \"3518 Büyük\" · \"3520 İkisi de\" (Küçük 38-44, Büyük 44-50).",
+    "Gönderemeyeceğiniz model: /yok 3503",
+  ].join("\n");
+  const gonderim = [];
+  if (kodlar.length && !t.kuru) for (const k of kime) { const r = await tg(env, "sendMessage", { chat_id: k, text: metin }); gonderim.push(Boolean(r && r.ok)); }
+  await env.KAYIT.put("venom:selinIstekTekrarSonuc", JSON.stringify({ zaman: simdi, gun, istekZaman: ist && ist.zaman, kodlar, celal, durum: Object.fromEntries(kodlar.map((k) => [k, (modeller[k] || {}).durum || "?"])), kisiSayisi: kime.length, gonderim, kuru: Boolean(t.kuru), metin }), { expirationTtl: 3 * 86400 });
+  return true;
+}
+// 6 Kasım teşhis: son 5 günün listelerinde, liste gününden ÖNCE siteye eklenmiş (yani sitede olduğu halde istenen) modeller.
+// Sonuç KV "venom:selinListeTeshis"; KV yazılamazsa (günlük sınır) sonraki turda yeniden denenir.
+async function listeTeshisi(env, simdi) {
+  if (await oku(env, "selin:listeTeshisYapildi", null)) return;
+  const { liste } = await siteVerisi(env);
+  const ekl = Object.fromEntries(liste.map((u) => [String(u.kod), u.eklenme || null]));
+  const gunler = {};
+  for (let i = 0; i < 5; i++) {
+    const g = gunAnahtari(simdi - i * 86400);
+    const ist = await oku(env, `selin:istek:${g}`, null);
+    if (!ist) continue;
+    const kodlar = ist.kodlar || [];
+    gunler[g] = { istenen: kodlar.length, sitedeyken: kodlar.filter((k) => ekl[k] && ekl[k] < g), sonradanEklenen: kodlar.filter((k) => ekl[k] && ekl[k] >= g) };
+  }
+  const ok = await env.KAYIT.put("venom:selinListeTeshis", JSON.stringify({ zaman: simdi, gunler }), { expirationTtl: 14 * 86400 }).then(() => true).catch(() => false);
+  if (ok) await yazKV(env, "selin:listeTeshisYapildi", simdi, 30 * 86400);
+}
+// 13 Kasım (Patron, A4 + B3): cevaplanmayan fotoğraf isteği hatırlatma kuralına girer — listeden 1 saat sonra hatırlatma, 1 saat sonra son
+// hatırlatma, 1 saat sonra Hemra'ya. SADECE o saate kadar bugünkü listeden HİÇ cevap (fotoğraf ya da /yok) gelmediyse; Merdan çalışıyorsa
+// rahatsız edilmez. Pazar günü yok. Stoğu gün içinde biten model hatırlatmaya girmez. Cevaplanmayan model ertesi günün listesine kalır.
+export const fotoHatirlatmaYazisi = (kodlar) => `🔔 Hatırlatma: bugünkü fotoğraf listesinden ${kodlar.length} model bekliyor: ${kodlar.join(", ")}\nFotoğrafı 📎 Dosya olarak gönderin; gönderemeyeceğiniz model için: /yok kod`;
+export const fotoSonHatirlatmaYazisi = (kodlar) => `⏰ Son hatırlatma: ${kodlar.length} modelin fotoğrafı hâlâ bekleniyor: ${kodlar.join(", ")}`;
+export const fotoHemraYazisi = (kodlar) => `⏩ Merdan bugünkü fotoğraf listesine 3 saattir cevap vermedi: ${kodlar.length} model bekliyor (${kodlar.join(", ")}) — karar sizde.`;
+export async function fotoHatirlatAdimi(env, simdi) {
+  if (new Date((simdi + SAAT_FARKI) * 1000).getUTCDay() === 0) return null;
+  const s = saat(simdi);
+  if (s < ISTEK_SAATI + 1 || s >= GUN_SONU_SAATI) return null;
+  const gun = gunAnahtari(simdi);
+  const ist = await oku(env, `selin:istek:${gun}`, null);
+  if (!ist || !(ist.kodlar || []).length || !ist.zaman || ist.hemra) return null;
+  const sira = [["hat", 3600], ["son", 7200], ["hemra", 10800]];
+  const asama = sira.find(([a, sn], i) => !ist[a] && simdi - ist.zaman >= sn && (i === 0 || (ist[sira[i - 1][0]] && simdi - ist[sira[i - 1][0]] >= 3300)));
+  if (!asama || sira.slice(0, sira.indexOf(asama)).some(([a]) => !ist[a])) return null;
+  const modeller = await oku(env, "selin:modeller", {});
+  if (ist.kodlar.some((k) => modeller[k] && modeller[k].durum !== "istendi")) return null; // bugün cevap gelmiş: hatırlatma yok
+  let stokta = null; try { stokta = new Set((await stokIste2(env, "/stoktakiler")).map((r) => String(r.kod))); } catch { /* okunamazsa hepsi */ }
+  const kodlar = ist.kodlar.filter((k) => modeller[k] && modeller[k].durum === "istendi" && (!stokta || stokta.has(k)));
+  if (!kodlar.length) return null;
+  ist[asama[0]] = simdi;
+  await yazKV(env, `selin:istek:${gun}`, ist, 30 * 86400);
+  if (asama[0] === "hemra") await stokIste2(env, "/kuyruk-ekle", { ad: "giden", kayit: { id: `sf-h:${gun}`, kime: "hemra", tur: "mesaj", metin: fotoHemraYazisi(kodlar) } });
+  else for (const k of await listeKisileri(env)) await tg(env, "sendMessage", { chat_id: k, text: (asama[0] === "hat" ? fotoHatirlatmaYazisi : fotoSonHatirlatmaYazisi)(kodlar) });
+  return { asama: asama[0], kodlar };
+}
 export async function istekAdimi(env, simdi) {
+  try { await listeTeshisi(env, simdi); } catch { /* sonraki turda */ }
+  if (await durumDokum(env)) return;
+  // 17 Kasım (Patron, tek seferlik, salt okuma): mağaza hattının (0091; günlük listeyi alan hesap) kimliği gizli kayda — ekrana / depoya yazılmaz
+  if (await env.KAYIT.get("venom:selinSahipDok").catch(() => null)) { await env.KAYIT.delete("venom:selinSahipDok"); await env.KAYIT.put("venom:selinSahipGizli", String((await env.KAYIT.get("selin:sahip")) || ""), { expirationTtl: 600 }); }
+  if (await istekTekrarAdimi(env, simdi)) return;
+  if (await istekDuzeltAdimi(env, simdi)) return;
   const s = saat(simdi);
   if (s < ISTEK_SAATI || s >= GUN_SONU_SAATI) return;
   const gun = gunAnahtari(simdi);
   if (await ekIstekAdimi(env, gun, simdi)) return;
-  if (await env.KAYIT.get(`selin:istek:${gun}`)) return;
+  const mevcut = await oku(env, `selin:istek:${gun}`, null);
+  if (mevcut) return listeTamamla(env, gun, mevcut, simdi);
   const kime = await sahipler(env);
   if (!kime.length) return; // sahip (0091) tanımlanmadan istek gitmez
   const modeller = await oku(env, "selin:modeller", {});
-  const { kodlar, celal } = await istekAdaylari(env, modeller);
-  // Günün 30 modeli normal sırayla seçilir; liste içinde Celal'in modelleri en sona konur.
-  const ilk = kodlar.slice(0, GUNLUK_ISTEK);
+  let sitede;
+  try { sitede = await sitedekiKodlar(env); } catch { return; } // site listesi okunamazsa yanlış istek yerine sonraki turda tekrar
+  const { kodlar, celal, stoktaki } = await istekAdaylari(env, modeller, sitede);
+  // Günün 30 modeli: önce dünden kalan "bekliyor", sonra yeni adaylar, yetmezse eski gönderilemedi; Celal'inkiler en sonda.
+  const ilk = istekHavuzu(modeller, sitede, kodlar, stoktaki).slice(0, GUNLUK_ISTEK);
   const secilen = [...ilk.filter((k) => !celal.has(k)), ...ilk.filter((k) => celal.has(k))];
   await yazKV(env, `selin:istek:${gun}`, { kodlar: secilen, zaman: simdi }, 30 * 86400);
   if (!secilen.length) return;
   return istekGonder(env, kime, modeller, secilen, celal, simdi, `🌸 Günaydın! Bugün ${secilen.length} model istiyorum (Vegawin'de stokta):`);
+}
+
+// Bir kerelik onarım (2 Kasım; KV "venom:selinIstekDuzelt"): son 4 günün isteklerinde sitede zaten olan modeller bulunur,
+// kayıtları "istendi"den "sitede"ye döner (fotoğrafları yeniden gelmişse dokunulmaz, sonuçta listelenir), liste sahiplerine
+// "kusura bakmayın" mesajı gider. Sonuç "venom:selinIstekDuzeltSonuc".
+async function istekDuzeltAdimi(env, simdi) {
+  if (!(await env.KAYIT.get("venom:selinIstekDuzelt"))) return false;
+  await env.KAYIT.delete("venom:selinIstekDuzelt");
+  const sitede = await sitedekiKodlar(env);
+  const modeller = await oku(env, "selin:modeller", {});
+  const sonuc = { zaman: simdi, gunler: {}, duzelen: [], dokunulmayan: {} };
+  for (let i = 0; i < 4; i++) {
+    const g = gunAnahtari(simdi - i * 86400);
+    const ist = await oku(env, `selin:istek:${g}`, null);
+    if (!ist) continue;
+    const yanlis = (ist.kodlar || []).filter((k) => sitede.has(k));
+    sonuc.gunler[g] = { istenen: ist.kodlar || [], yanlis };
+    for (const k of yanlis) {
+      const m = modeller[k];
+      if (m && m.durum === "istendi") { modeller[k] = { ...m, durum: "sitede", duzeltme: simdi }; sonuc.duzelen.push(k); }
+      else if (m && m.durum !== "sitede") sonuc.dokunulmayan[k] = m.durum;
+    }
+  }
+  if (sonuc.duzelen.length) await yazKV(env, "selin:modeller", modeller);
+  const tum = [...new Set(Object.values(sonuc.gunler).flatMap((x) => x.yanlis))];
+  sonuc.mesaj = tum;
+  if (tum.length) {
+    for (const kisi of await sahipler(env)) {
+      await tg(env, "sendMessage", { chat_id: kisi, text: `🙏 Kusura bakmayın: şu ${tum.length} model zaten sitede, fotoğraf göndermenize gerek yok:\n${tum.join(", ")}\nBundan sonra sitede olan modeller listeye girmeyecek.` });
+    }
+  }
+  await env.KAYIT.put("venom:selinIstekDuzeltSonuc", JSON.stringify(sonuc), { expirationTtl: 7 * 86400 });
+  return true;
 }
 
 // Bir kerelik ek liste (kullanıcı kararı 30 Ekim): Celal'in modelleri olmadan, istenmemiş/sitede olmayan EK_ISTEK model hemen.
@@ -1233,7 +1615,9 @@ async function ekIstekAdimi(env, gun, simdi) {
   const kime = await sahipler(env);
   if (!kime.length) return true;
   const modeller = await oku(env, "selin:modeller", {});
-  const { kodlar, celal } = await istekAdaylari(env, modeller);
+  let sitede;
+  try { sitede = await sitedekiKodlar(env); } catch { return true; }
+  const { kodlar, celal } = await istekAdaylari(env, modeller, sitede);
   const secilen = kodlar.filter((k) => !celal.has(k)).slice(0, EK_ISTEK);
   const onceki = await oku(env, `selin:istek:${gun}`, { kodlar: [], zaman: simdi });
   await yazKV(env, `selin:istek:${gun}`, { ...onceki, kodlar: [...onceki.kodlar, ...secilen], ek: secilen }, 30 * 86400);
@@ -1244,16 +1628,29 @@ async function ekIstekAdimi(env, gun, simdi) {
 }
 
 async function istekGonder(env, kime, modeller, secilen, celalKume, simdi, baslik) {
+  // 6 Kasım (Patron): sitede olan model listeye GİRMEZ — gönderimden hemen önce son kontrol (yeni renk isteği "KOD RENK" hariç)
+  let sitede = null; try { sitede = await sitedekiKodlar(env); } catch { /* okunamazsa önceki süzgeç geçerli */ }
+  if (sitede) {
+    const atilan = secilen.filter((k) => sitede.has(k) && !(modeller[k] && modeller[k].renkIstek));
+    if (atilan.length) {
+      for (const k of atilan) if (modeller[k] && modeller[k].durum !== "sitede") modeller[k] = { ...modeller[k], durum: "sitede", duzeltme: simdi };
+      secilen = secilen.filter((k) => !atilan.includes(k));
+      const l = await oku(env, "venom:selinTekrarEngellendi", []);
+      await env.KAYIT.put("venom:selinTekrarEngellendi", JSON.stringify([...l, { zaman: simdi, kodlar: atilan }].slice(-30)), { expirationTtl: 7 * 86400 }).catch(() => null);
+    }
+    if (!secilen.length) return yazKV(env, "selin:modeller", modeller);
+  }
+  const ad = (k) => (modeller[k] && modeller[k].renkIstek ? `${k} ${String(modeller[k].renkIstek).toLocaleUpperCase("tr")}` : k);
   const normal = secilen.filter((k) => !celalKume.has(k));
   const celal = secilen.filter((k) => celalKume.has(k));
   for (const k of secilen) modeller[k] = { ...(modeller[k] || {}), kaynak: "ozel", durum: "istendi", istenme: simdi, medya: [], kart: [] };
   await yazKV(env, "selin:modeller", modeller);
   const metin = [
     baslik,
-    normal.join(", "),
-    ...(celal.length ? ["", `👤 Celal'in modelleri (en son): ${celal.join(", ")}`] : []),
+    normal.map(ad).join(", "),
+    ...(celal.length ? ["", `👤 Celal'in modelleri (en son): ${celal.map(ad).join(", ")}`] : []),
     "",
-    "Her model için fotoğrafları 📎 → Dosya olarak gönderin (kalite düşmesin), videoyu da ekleyin.",
+    "Fotoğrafları 📎 → Dosya olarak gönderin (kalite düşmesin). Videoyu NORMAL video olarak gönderin (dosya olarak DEĞİL; 20 MB altı).",
     "Yazıya kod ve beden: \"3503 Küçük\" · \"3518 Büyük\" · \"3520 İkisi de\" (Küçük 38-44, Büyük 44-50).",
     "Gönderemeyeceğiniz model: /yok 3503",
   ].join("\n");
@@ -1292,9 +1689,29 @@ async function dosyalariBagla(env, uid, kod, grup, dosyalar, simdi, { album = nu
   const bekleyen = await oku(env, bekleyenAnahtar(uid), []);
   const modeller = await oku(env, "selin:modeller", {});
   const eski = modeller[kod] || {};
+  // 5 Kasım: sitedeki modele SADECE video gelirse (tekrar gönderim) yeni taslak açılmaz; video doğrudan siteye eklenir
+  const gelen = [...bekleyen, ...dosyalar];
+  if (ozelMi(eski) && eski.durum === "sitede" && eski.taslak && gelen.length && gelen.every((d) => d.tur === "video")) {
+    const x = { ...eski, medya: [...(eski.medya || [])], taslak: { ...eski.taslak, videolar: [...(eski.taslak.videolar || [])] } };
+    const onayBekleyen = [];
+    for (const md of gelen) {
+      if (x.medya.some((y) => y.uid === md.uid)) continue;
+      // taslak video sırası = medyadaki video sırası (sitenin "selin/<kod>/<n>" adresi)
+      const n = x.medya.filter((y) => y.tur === "video").length;
+      x.medya.push({ file_id: md.file_id, tur: "video", belge: md.belge || false, boyut: md.boyut || 0, w: md.w || 0, h: md.h || 0, uid: md.uid, yeniden: true, zaman: simdi });
+      x.taslak.videolar[n] = { id: n, file_id: md.file_id, boyut: md.boyut || 0, w: md.w || 0, belge: Boolean(md.belge) };
+      if (!((md.boyut || 0) > VIDEO_SINIR)) onayBekleyen.push({ kod, id: n, kim: uid, zaman: simdi }); // 13 Kasım (kural 62): onaysız siteye girmez
+    }
+    modeller[kod] = x;
+    await yazKV(env, "selin:modeller", modeller);
+    for (const y of onayBekleyen) await gecVideoOnayKarti(env, y, simdi);
+    if (bekleyen.length) await env.KAYIT.delete(bekleyenAnahtar(uid));
+    if (album) await env.KAYIT.put(`selin:album:${album}`, kod, { expirationTtl: 3600 });
+    return { ...x, videoEklendi: true };
+  }
   // Aynı koda sonradan gelen dosya (ör. unutulan video) mevcut dosyalara eklenir; taslak yeniden hazırlanır.
   const devam = ozelMi(eski) && ["geldi", "onayda", "hazirlanamadi"].includes(eski.durum);
-  const x = devam ? { ...eski, kart: eski.durum === "onayda" ? [] : eski.kart || [], hata: 0 } : { ...eski, kaynak: "ozel", durum: "geldi", medya: [], kart: [], gonderen: uid, hata: 0, bildirildi: false };
+  const x = devam ? { ...eski, kart: eski.durum === "onayda" ? [] : eski.kart || [], hata: 0 } : { ...eski, kaynak: "ozel", durum: "geldi", medya: [], kart: [], gonderen: uid, hata: 0, bildirildi: false, kacirma: 0 };
   for (const md of [...bekleyen, ...dosyalar]) if (!x.medya.some((y) => y.uid === md.uid)) x.medya.push({ file_id: md.file_id, tur: md.tur, belge: md.belge || false, boyut: md.boyut || 0, w: md.w || 0, h: md.h || 0, uid: md.uid });
   if (grup) x.bedenGrubu = grup;
   x.sonMedya = bildirimSonra ? simdi : simdi - 120; // kod mesajıyla gelenler hemen hazırlanır
@@ -1324,8 +1741,9 @@ async function alindiMetni(env, kod, x) {
   if (!x.bedenGrubu) notlar.push("Beden yazılmadı; taslakta 📏 ile seçebilirsiniz.");
   if (!st) notlar.push("Bu kod Vegawin'de yok; fiyat yoksa sitede \"Ask price\" görünür.");
   else if (!(st.toplam > 0)) notlar.push("Vegawin'de stoğu 0 görünüyor.");
-  if (foto.some((f) => !f.belge)) notlar.push("Bazı fotoğraflar sıkıştırılmış geldi; en iyi kalite için 📎 → Dosya olarak gönderin.");
-  if (video.some((v) => v.boyut > VIDEO_SINIR)) notlar.push("20 MB'tan büyük video sitede gösterilemez (Telegram botları indiremiyor).");
+  if (foto.some((f) => !f.belge)) notlar.push("Bazı fotoğraflar sıkıştırılmış geldi; en iyi kalite için FOTOĞRAFLARI 📎 → Dosya olarak gönderin (videoları DEĞİL).");
+  const buyuk = video.filter((v) => v.boyut > VIDEO_SINIR);
+  if (buyuk.length) notlar.push(`⚠️ ${buyuk.length} video 20 MB'tan büyük (${buyuk.map((v) => MB(v.boyut)).join(", ")}) — sitede OYNAMAZ. Videoyu NORMAL video olarak (dosya olarak değil; Telegram sıkıştırır) tekrar gönderin, yazısına ${kod} yazın.`);
   const grupAd = x.bedenGrubu ? BEDEN_GRUPLARI[x.bedenGrubu] : null;
   return `✅ ${kod} alındı (${foto.length} fotoğraf, ${video.length} video${grupAd ? `, ${grupAd.ad}` : ""})${notlar.length ? "\n• " + notlar.join("\n• ") : ""}${await kalanSatiri(env)}`;
 }
@@ -1337,6 +1755,7 @@ export async function ozelKodMesaji(env, m, kb, simdi, yaz) {
   const bekleyen = await oku(env, bekleyenAnahtar(m.from.id), []);
   if (!bekleyen.length) dosyalar = await sohbettenGeriBul(env, m);
   const x = await dosyalariBagla(env, m.from.id, kb.kod, kb.grup, dosyalar, simdi);
+  if (x.videoEklendi) return yaz(`🎬 ${kb.kod} sitede: video(lar) birkaç dakika içinde siteye eklenir (yeni onay gerekmez).`);
   if (!x.medya.length) return yaz(`⚠️ ${kb.kod} için dosya bulamadım. Fotoğraf ve videoyu gönderip kodu tekrar yazın.`);
   const modeller = await oku(env, "selin:modeller", {});
   modeller[kb.kod].bildirildi = true;
@@ -1416,6 +1835,7 @@ export async function ozelHazirla(env, kod, simdi, duzeltme) {
     };
     await yazKV(env, "selin:modeller", guncel);
     for (const k of await sahipler(env)) await kartGoster(env, kod, k);
+    // 5 Kasım (Patron): site onayı 0091 + Merdan'da; Selin taslak kartı Patron'a/Venom'a GELMEZ (Venom sadece durumu takip eder)
   } catch (e) {
     const g = await oku(env, "selin:modeller", {});
     g[kod].hata = (g[kod].hata || 0) + 1;
@@ -1471,18 +1891,246 @@ export async function videoKurtarAdimi(env, simdi) {
   }
 }
 
-// Fabrika "Bitti" + Murat/Hemra "Sil" (ikinci onaylı, Sami'den "venom:siteSil"): model siteden kaldırılır.
+// "Sil" (Sami'den "venom:siteSil"; Patron tek onay, 2 Kasım): önce siteden kaldırılır, hemen ardından iş Kemal'e
+// ("venom:kanalSil") geçer; Patron'a tek sonuç mesajını Kemal gönderir (site sonucu da onda). "/geri" ("venom:siteGeri"):
+// saklanan kayıt siteye aynen geri konur, sonra Kemal arşivdeki kopyaları kanala geri koyar ("venom:kanalGeri").
+async function kemaleDevret(env, anahtar, kayit) {
+  const l = (await env.KAYIT.get(anahtar, "json")) || [];
+  l.push(kayit);
+  await env.KAYIT.put(anahtar, JSON.stringify(l.slice(-50)));
+}
+// ---------- PELİN TESLİM → SİTE (4 Kasım; 5 Kasım düzeltmesi) ----------
+// Kemal kanala paylaştı → Pelin VİDEOSU + Pelin FOTOĞRAFLARI (ön + set) siteye. 5 Kasım: video artık kanal mesaj numarasına bağlı
+// DEĞİL (4–5 Kasım'da hiç eklenmedi): Pelin'in video dosyası Selin'in arşivine yüklenir, sitenin kendi oynatıcısında "selin/<kod>/1xx"
+// olarak oynar. Kanal mesajı yalnızca yedek. Ne eklendiği tek tek söylenir; hiçbir şey eklenemediyse boş kayıt yazılmaz.
+const PELIN_MEDYA = /volonte-(pelin|venom)[^/]*\/medya\/([a-f0-9]{16,64})/;
+async function medyaBayt(env, url) {
+  const m = String(url || "").match(PELIN_MEDYA);
+  if (m) { const b = await env.KAYIT.get(`${m[1] === "venom" ? "venommedya" : "pelinmedya"}:${m[2]}`, "arrayBuffer").catch(() => null); if (b) return new Uint8Array(b); }
+  const r = await fetch(url).catch(() => null);
+  return r && r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+}
+export async function pelinVideoKaydet(env, kod, url, simdi) {
+  const anahtar = `selin:pelinVid:${kod}`, l = await oku(env, anahtar, []);
+  const varolan = l.find((v) => v.kaynak === url);
+  if (varolan) return `selin/${kod}/${varolan.n}`;
+  const bayt = await medyaBayt(env, url);
+  if (!bayt || !bayt.length || bayt.length > VIDEO_SINIR) return null;
+  const arsiv = await oku(env, "arsiv", null);
+  if (!arsiv || !arsiv.id) return null;
+  const f = new FormData();
+  f.append("chat_id", String(arsiv.id)); f.append("disable_notification", "true"); f.append("supports_streaming", "true");
+  f.append("caption", `${kod} · Pelin videosu (site)`);
+  f.append("video", new Blob([bayt], { type: "video/mp4" }), `${kod}.mp4`);
+  const r = await fetch(`https://api.telegram.org/bot${String(env.BOT_TOKEN || "").trim()}/sendVideo`, { method: "POST", body: f }).then((x) => x.json()).catch(() => null);
+  const v = r && r.ok && (r.result.video || r.result.animation || r.result.document);
+  if (!v) return null;
+  const n = 100 + l.length;
+  l.push({ n, file_id: v.file_id, boyut: v.file_size || bayt.length, kaynak: url, zaman: simdi, uid: v.file_unique_id || null });
+  await yazKV(env, anahtar, l);
+  return `selin/${kod}/${n}`;
+}
+export async function pelinSiteAdimi(env, simdi) {
+  if (!env.STOK || !env.GITHUB_TOKEN) return;
+  const isler = await kuyruguAl(env, "pelinSite");
+  return pelinSiteIsle(env, isler, simdi);
+}
+async function pelinSiteIsle(env, isler, simdi, { firlat = false } = {}) {
+  // Tek seferlik (5 Kasım, Patron): KV "venom:pelinSiteEkle" = [{ kod, videoUrl, fotolar: [url] }] → aynı yol
+  const ek = await env.KAYIT.get("venom:pelinSiteEkle", "json").catch(() => null);
+  if (ek) { await env.KAYIT.delete("venom:pelinSiteEkle"); for (const y of [].concat(ek)) isler.push({ id: `elle-${simdi}`, ...y, zaman: simdi }); }
+  for (const x of isler) {
+    const bildir = async (text) => { for (const k of await sahipler(env)) await tg(env, "sendMessage", { chat_id: k, text }); };
+    await yazKV(env, "selin:pelinSiteSon", { zaman: simdi, x }, 14 * 86400); // teşhis: gelen iş aynen saklanır
+    try {
+      const { liste } = await siteVerisi(env);
+      const i = liste.findIndex((u) => String(u.kod) === String(x.kod));
+      if (i < 0) { await bildir(`⚠️ ${x.kod}: Pelin videosu/fotoğrafları siteye eklenemedi — model sitede yok.`); continue; }
+      const u = { ...liste[i] };
+      let vid = null;
+      if (/^https?:\/\//.test(String(x.videoUrl || ""))) vid = await pelinVideoKaydet(env, x.kod, x.videoUrl, simdi).catch(() => null);
+      if (!vid && x.kanal && x.videoMesaj) vid = `${x.kanal}/${x.videoMesaj}`;
+      const videoVardi = Boolean(vid && (u.videolar || []).includes(vid));
+      if (vid) u.videolar = [vid, ...(u.videolar || []).filter((v) => v !== vid)];
+      const eklenmis = await oku(env, `selin:pelinFoto:${x.kod}`, []);
+      const adresler = [...new Set([x.foto, ...(x.fotolar || [])].filter((a) => /^https?:\/\//.test(String(a || ""))))].filter((a) => !eklenmis.includes(a)).slice(0, 6);
+      const dosyalar = [], yollar = [];
+      for (const [j, a] of adresler.entries()) {
+        try {
+          let bayt = await medyaBayt(env, a);
+          if (!bayt) continue;
+          if (env.IMAGES) { const k = await env.IMAGES.input(new Blob([bayt]).stream()).transform({ width: 1600, fit: "scale-down" }).output({ format: "image/jpeg", quality: 88 }); bayt = new Uint8Array(await k.response().arrayBuffer()); }
+          const yol = `galeri/${x.kod}/pelin-${simdi.toString(36)}-${j}.jpg`;
+          dosyalar.push({ yol, b64: b64Yap(bayt) }); yollar.push(yol); eklenmis.push(a);
+        } catch { /* bu fotoğraf atlanır; sonuç mesajında sayı görünür */ }
+      }
+      if (yollar.length) { const f = [...(u.fotolar || [])]; f.splice(Math.min(1, f.length), 0, ...yollar); u.fotolar = f; } // ilk fotoğraf (afiş) yerinde kalır
+      const videoTamam = Boolean(vid), istendi = Boolean(x.videoUrl || x.videoMesaj);
+      // 5 Kasım (Patron kuralı): modele yeni renk eklenince açıklamadaki renkler de güncellenir
+      let renkDegisti = false, renkNot = "";
+      if (x.renk) {
+        if (!(u.renkler || []).length) renkNot = `, ⚠️ açıklamaya renk yazılmadı (modelin ilk rengi kayıtlı değil — Venom: site_duzelt renkler)`;
+        else {
+          const r = renkleriUygula(u, [x.renk]);
+          if (r.degisti) { u.renkler = r.urun.renkler; u.aciklama = r.urun.aciklama; renkDegisti = true; renkNot = `, açıklamaya renk eklendi (${r.eklenen.join(", ")})`; }
+          else if (r.bilinmeyen.length) renkNot = `, ⚠️ "${r.bilinmeyen.join(", ")}" rengi çevrilemedi — açıklama değişmedi`;
+        }
+      }
+      const ozet = `video ${videoTamam ? (videoVardi ? "✅ (zaten vardı)" : "✅ eklendi") : istendi ? "❌ EKLENEMEDİ" : "— (yok)"}, ${yollar.length}/${adresler.length} fotoğraf${renkNot}`;
+      if (!yollar.length && (!videoTamam || videoVardi) && !renkDegisti) {
+        await bildir(`⚠️ ${x.kod}: Pelin medyası siteye eklenemedi (${ozet}).`);
+        await yazKV(env, "selin:hata", { zaman: simdi, hata: `pelinSite ${x.kod}: hiçbir şey eklenemedi (${ozet})` }, 7 * 86400);
+        continue;
+      }
+      const yeni = [...liste]; yeni[i] = u;
+      await siteyeYaz(env, dosyalar, yeni, `Selin: ${x.kod} Pelin medyası siteye eklendi (${ozet})`);
+      // 6 Kasım (geri alma): bu paylaşımla siteye eklenenler — "son paylaşımı geri al" siteden de bunları kaldırır
+      await env.KAYIT.put(`venom:siteSonEkleme:${x.kod}`, JSON.stringify({ zaman: simdi, fotolar: yollar, videolar: vid && !videoVardi ? [vid] : [] }), { expirationTtl: 14 * 86400 }).catch(() => null);
+      await yazKV(env, `selin:pelinFoto:${x.kod}`, eklenmis.slice(-60));
+      await bildir(`🌸 ${x.kod}: Pelin medyası siteye eklendi — ${ozet} (birkaç dakika içinde görünür).`);
+      if (istendi && !videoTamam) await yazKV(env, "selin:hata", { zaman: simdi, hata: `pelinSite ${x.kod}: video eklenemedi (fotoğraflar eklendi)` }, 7 * 86400);
+    } catch (e) {
+      await yazKV(env, "selin:hata", { zaman: simdi, hata: `pelinSite ${x.kod}: ${String(e && e.message).slice(0, 300)}` }, 7 * 86400);
+      if (firlat) throw e; // gecikmeli tekrar (ghTekrarAdimi) sonucu kendisi bildirir
+      // 6 Kasım: GitHub 500/502 → 10 ve 30 dk sonra kendiliğinden tekrar (vazgeçme)
+      if (ghGecici(e) && (await ghTekrarEkle(env, { tur: "pelinSite", kod: x.kod, x, hata: String(e.message).slice(0, 160) }, simdi))) { await bildir(`⏳ ${x.kod}: GitHub şu an hata veriyor; Pelin medyasını 10 dk ve 30 dk sonra kendim tekrar yükleyeceğim.`).catch(() => null); continue; }
+      // GitHub anlık hatası (ör. 422) işi kaybettirmesin: 3 kez yeniden denenir
+      if ((x.deneme || 0) < 3) { await kuyrugaEkle(env, "pelinSite", { ...x, id: `${x.id}-t${(x.deneme || 0) + 1}`, deneme: (x.deneme || 0) + 1 }).catch(() => null); continue; }
+      await bildir(`⚠️ ${x.kod}: Pelin medyası siteye eklenemedi (hata Claude Code'da).`).catch(() => null);
+    }
+  }
+  // Renk satırı (5 Kasım): KV "venom:siteRenk" = [{ kod, renkler: ["siyah", "koyu bordo"], mod: "yaz" | "ekle" }] (Venom site_duzelt renkler)
+  const sr = await env.KAYIT.get("venom:siteRenk", "json").catch(() => null);
+  if (sr) {
+    await env.KAYIT.delete("venom:siteRenk");
+    const { liste } = await siteVerisi(env);
+    const notlar = [];
+    for (const y of [].concat(sr)) {
+      const i = liste.findIndex((u) => String(u.kod) === String(y.kod));
+      if (i < 0) { notlar.push(`⚠️ ${y.kod}: sitede yok`); continue; }
+      const r = renkleriUygula(y.mod === "ekle" ? liste[i] : { ...liste[i], renkler: [] }, y.renkler || []);
+      if (r.bilinmeyen.length) { notlar.push(`⚠️ ${y.kod}: "${r.bilinmeyen.join(", ")}" rengi çevrilemedi — değiştirilmedi`); continue; }
+      if (r.degisti) { liste[i] = r.urun; notlar.push(`🎨 ${y.kod}: açıklamadaki renkler → ${r.urun.renkler.join(", ")}`); } else notlar.push(`${y.kod}: renkler zaten böyle`);
+    }
+    if (notlar.some((n) => n.startsWith("🎨"))) await siteyeYaz(env, [], liste, `Selin: açıklama renkleri güncellendi (${notlar.filter((n) => n.startsWith("🎨")).map((n) => n.split(":")[0].slice(3)).join(", ")})`);
+    await yazKV(env, "venom:siteRenkSonuc", notlar, 7 * 86400);
+    for (const k of await sahipler(env)) await tg(env, "sendMessage", { chat_id: k, text: notlar.join("\n") }).catch(() => null);
+  }
+  // Tek seferlik (4 Kasım, Patron): KV "venom:siteFiyatSil" → açık depodaki ürün listesinden fiyatlar hemen çıkarılır
+  if (await env.KAYIT.get("venom:siteFiyatSil")) {
+    await env.KAYIT.delete("venom:siteFiyatSil");
+    const { liste } = await siteVerisi(env);
+    const n = liste.filter((u) => "fiyat" in u).length;
+    if (n) { await siteyeYaz(env, [], liste, `Selin: fiyatlar açık depodan çıkarıldı (${n} model; fiyatın kaynağı Vegawin)`); await notEkle(env, `Fiyatlar açık depodan çıkarıldı (${n} model).`); }
+  }
+  // Tek seferlik (5 Kasım): KV "venom:siteFotoYenile" = { kod } → modelin fotoğrafları YENİ ADLA yeniden kaydedilir (site ve depo
+  // okuyucu önbellekleri dosya adına göre 1 gün saklıyor; aynı adla değişen fotoğrafın eskisi görünmeye devam ediyordu)
+  const fy = await env.KAYIT.get("venom:siteFotoYenile", "json");
+  if (fy && fy.kod) {
+    await env.KAYIT.delete("venom:siteFotoYenile");
+    const { liste } = await siteVerisi(env);
+    const i = liste.findIndex((u) => String(u.kod) === String(fy.kod));
+    const notlar = [];
+    if (i >= 0) {
+      const u = { ...liste[i] }, dosyalar = [], yeni = [], ek = simdi.toString(36);
+      for (const f of u.fotolar || []) {
+        const m = String(f).match(new RegExp(`^(galeri/${fy.kod}/)([\\w]+?)(?:-[a-z0-9]{6,8})?\\.(jpe?g|png|webp)$`, "i"));
+        if (!m) { yeni.push(f); continue; }
+        const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/contents/${f}?ref=main`, { headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: "application/vnd.github.raw+json", "user-agent": "volonte-selin", "x-github-api-version": "2022-11-28" } });
+        if (!r.ok) { yeni.push(f); continue; }
+        const yol = `${m[1]}${m[2]}-${ek}.${m[3].toLowerCase()}`;
+        dosyalar.push({ yol, b64: b64Yap(new Uint8Array(await r.arrayBuffer())) }, { yol: f, b64: null });
+        yeni.push(yol);
+      }
+      if (dosyalar.length) { u.fotolar = yeni; const l = [...liste]; l[i] = u; await siteyeYaz(env, dosyalar, l, `Selin: ${fy.kod} fotoğrafları yeni adla (önbellekteki eski görsel görünmesin)`); }
+      notlar.push(`${fy.kod}: ${dosyalar.length / 2} fotoğraf yenilendi`);
+    } else notlar.push(`${fy.kod}: sitede yok`);
+    await yazKV(env, "venom:siteFotoYenileSonuc", { zaman: simdi, notlar, fotolar: i >= 0 ? (await siteVerisi(env)).liste[i].fotolar : [] }, 3 * 86400);
+  }
+  // Tek seferlik (4 Kasım, Patron): GİZLİ test sayfası (360° görüntüleyici) — KV "venom:siteDosyaYaz" = { dosyalar: [{ yol: "ozel/…html",
+  // metin }], mesaj }. Sadece "ozel/" altına HTML; ürün listesi değişmez; sayfa hiçbir yerden bağlanmaz (noindex).
+  const dy = await env.KAYIT.get("venom:siteDosyaYaz", "json");
+  if (dy && Array.isArray(dy.dosyalar) && dy.dosyalar.length) {
+    await env.KAYIT.delete("venom:siteDosyaYaz");
+    const dosyalar = dy.dosyalar.filter((d) => /^ozel\/[a-z0-9-]+\.html$/.test(String(d.yol)) && typeof d.metin === "string").map((d) => ({ yol: d.yol, b64: b64Yap(new TextEncoder().encode(d.metin)) }));
+    if (dosyalar.length) { const { liste } = await siteVerisi(env); await siteyeYaz(env, dosyalar, liste, `Selin: gizli test sayfası (${dosyalar.map((d) => d.yol).join(", ")})${dy.mesaj ? ` — ${String(dy.mesaj).slice(0, 80)}` : ""}`); }
+    await yazKV(env, "venom:siteDosyaYazSonuc", { zaman: simdi, yazilan: dosyalar.map((d) => d.yol) }, 3 * 86400);
+  }
+  // Tek seferlik (4 Kasım, Patron: "sitedeki eski markasız 3627 medyasını kaldır"): KV "venom:siteMedyaKaldir" =
+  // [{ kod, fotolar: ["galeri/..."], videolar: ["kanal/mesaj"] }] → sadece listelenen medya modelden çıkar (model sitede kalır)
+  const km = (await env.KAYIT.get("venom:siteMedyaKaldir", "json")) || [];
+  if (km.length) {
+    await env.KAYIT.delete("venom:siteMedyaKaldir");
+    const { liste } = await siteVerisi(env);
+    const yeni = [...liste], dosyalar = [], notlar = [];
+    for (const x of km) {
+      const i = yeni.findIndex((u) => String(u.kod) === String(x.kod));
+      if (i < 0) { notlar.push(`${x.kod}: sitede yok`); continue; }
+      const u = { ...yeni[i] }, fs = new Set(x.fotolar || []), vs = new Set(x.videolar || []);
+      const f0 = (u.fotolar || []).length, v0 = (u.videolar || []).length;
+      u.fotolar = (u.fotolar || []).filter((f) => !fs.has(f));
+      u.videolar = (u.videolar || []).filter((v) => !vs.has(v));
+      for (const f of fs) if (/^galeri\/\d+\/pelin-[a-z0-9-]+\.jpg$/.test(f) && f0 !== u.fotolar.length) dosyalar.push({ yol: f, b64: null }); // sadece Pelin dosyası silinir
+      for (const f of x.dosyaSil || []) if (new RegExp(`^galeri/${x.kod}/pelin-[a-z0-9-]+\\.jpg$`).test(f) && !u.fotolar.includes(f)) { dosyalar.push({ yol: f, b64: null }); notlar.push(`${x.kod}: sahipsiz dosya silindi (${f.split("/").pop()})`); } // listede olmayan eski Pelin dosyası
+      yeni[i] = u;
+      notlar.push(`${x.kod}: ${f0 - u.fotolar.length} fotoğraf, ${v0 - u.videolar.length} video kaldırıldı`);
+    }
+    if (dosyalar.length || notlar.some((n) => !/0 fotoğraf, 0 video|sitede yok/.test(n))) await siteyeYaz(env, dosyalar, yeni, `Selin: Patron onaylı medya kaldırma (${notlar.join("; ")})`);
+    await yazKV(env, "venom:siteMedyaKaldirSonuc", { zaman: simdi, notlar }, 3 * 86400);
+  }
+}
+
 export async function siteSilAdimi(env, simdi) {
   const l = (await env.KAYIT.get("venom:siteSil", "json")) || [];
-  if (!l.length) return;
-  await env.KAYIT.put("venom:siteSil", "[]");
-  for (const x of l) {
-    const ok = await sitedenKaldir(env, x.kod, `${x.kim} (fabrika bitti)`, simdi);
-    if (ok) for (const k of await sahipler(env)) await tg(env, "sendMessage", { chat_id: k, text: `🗑️ ${x.kod} siteden kaldırıldı (fabrika bitti, karar: ${x.kim}).` });
+  if (l.length) {
+    await env.KAYIT.put("venom:siteSil", "[]");
+    for (const x of l) {
+      let site;
+      const stok = await magazaStogu(env, x.kod); // 10 Kasım KESİN KURAL: mağazada stok varken siteden/kanaldan kaldırılmaz
+      if (stok) { await yazKV(env, "venom:silEngelSonuc", { kod: String(x.kod), kim: x.kim, zaman: simdi, adet: stok, metin: STOK_KURALI(x.kod, stok) }, 3 * 86400); continue; }
+      try { site = (await sitedenKaldir(env, String(x.kod), x.kim, simdi)) ? "kaldirildi" : "yoktu"; } catch (e) { site = `hata: ${String(e && e.message).slice(0, 150)}`; }
+      if (x.kanal === false) continue;
+      await kemaleDevret(env, "venom:kanalSil", { kod: String(x.kod), kim: x.kim, zaman: x.zaman || simdi, site });
+    }
+  }
+  const g = (await env.KAYIT.get("venom:siteGeri", "json")) || [];
+  if (g.length) {
+    await env.KAYIT.put("venom:siteGeri", "[]");
+    for (const x of g) {
+      let site;
+      try {
+        const k = await oku(env, `selin:silinen:${x.kod}`, null);
+        const { liste } = await siteVerisi(env);
+        if (liste.some((u) => u.kod === String(x.kod))) site = "zaten sitede";
+        else if (!k || !k.urun) site = "kayıt yok (eski kural öncesi silinmiş olabilir)";
+        else {
+          await siteyeYaz(env, [], [...liste, k.urun], `Selin: ${x.kod} siteye geri kondu (${x.kim})`);
+          const modeller = await oku(env, "selin:modeller", {});
+          modeller[x.kod] = { ...(modeller[x.kod] || {}), durum: "sitede", zaman: simdi };
+          await yazKV(env, "selin:modeller", modeller);
+          site = "geri kondu";
+        }
+      } catch (e) { site = `hata: ${String(e && e.message).slice(0, 150)}`; }
+      await kemaleDevret(env, "venom:kanalGeri", { kod: String(x.kod), kim: x.kim, zaman: simdi, site });
+    }
   }
 }
 
 // 20:00 — günün özeti; bugün istenip hiç dosyası gelmeyenler "gönderilemedi" listesine (sonra fal.ai).
+// 3 gün üst üste fotoğraf gelmeyen modeller → Patron'a: Sami'nin deposundaki (Vegawin) stok, mağazalar AYRI
+const patronKimligi = (env) => kimlikler(env.MURAT_ID)[0] || null;
+async function bulunamiyorRaporu(env, kodlar, simdi) {
+  const satir = [];
+  for (const k of kodlar.slice(0, 40)) {
+    const b = env.STOK ? await stokIste2(env, "/bilgi", { kod: k }) : null;
+    const st = ((b && b.satirlar) || []).filter((r) => r.adet > 0).map((r) => `${r.magaza === "BLACKROSE" ? "BLACK ROSE" : r.magaza} ${r.adet} adet`);
+    satir.push(`• ${k}: ${st.length ? `Vegawin'de ${st.join(" · ")}` : "Vegawin'de stok YOK (satılmış/düşülmüş olabilir)"}`);
+  }
+  const metin = [`🔎 Selin — ${kodlar.length} model 3 gün üst üste istendi, fotoğrafı gelmedi ("bulunamıyor"):`, ...satir, "", "Vegawin stok gösteriyorsa rafta gerçekten var mı bakılmalı; yoksa Vegawin'den düşülmeli. Fotoğrafı gelirse model kendiliğinden listeye döner."].join("\n");
+  const kime = patronKimligi(env) ? [patronKimligi(env)] : await sahipler(env);
+  for (const k of kime) await tg(env, "sendMessage", { chat_id: k, text: metin });
+  await yazKV(env, "venom:selinBulunamiyor", { zaman: simdi, kodlar }, 30 * 86400);
+}
 export async function gunSonuOzeti(env, simdi) {
   if (saat(simdi) < GUN_SONU_SAATI) return;
   const gun = gunAnahtari(simdi);
@@ -1495,8 +2143,14 @@ export async function gunSonuOzeti(env, simdi) {
   const bugun = istek ? istek.kodlar : [];
   const gelmeyen = bugun.filter((k) => modeller[k] && modeller[k].durum === "istendi");
   const gelen = bugun.filter((k) => modeller[k] && ["geldi", "onayda", "yukleniyor", "sitede", "hazirlanamadi", "eklenmeyecek"].includes(modeller[k].durum));
-  for (const k of gelmeyen) modeller[k].durum = "gonderilemedi";
+  const yarin = [], bulunamiyor = [];
+  for (const k of gelmeyen) {
+    const n = (modeller[k].kacirma || 0) + 1;
+    modeller[k] = { ...modeller[k], kacirma: n, durum: "bekliyor" }; // 13 Kasım (Patron, A4): cevaplanmayan model ertesi günün listesine kalır ("bulunamıyor" diye düşmez)
+    yarin.push(k);
+  }
   await yazKV(env, "selin:modeller", modeller);
+  if (bulunamiyor.length) await bulunamiyorRaporu(env, bulunamiyor, simdi).catch(() => null);
   const ozel = Object.entries(modeller).filter(([, m]) => ozelMi(m));
   const say = (d, f = () => true) => ozel.filter(([k, m]) => m.durum === d && f(k, m)).map(([k]) => k);
   const bugunSitede = say("sitede", (k, m) => gunAnahtari(m.zaman || 0) === gun);
@@ -1506,7 +2160,9 @@ export async function gunSonuOzeti(env, simdi) {
     `🌙 Selin — ${gun.split("-").reverse().join(".")} gün sonu`,
     `İstenen: ${bugun.length} · gelen: ${gelen.length} · bugün siteye çıkan: ${bugunSitede.length}${bugunSitede.length ? ` (${bugunSitede.join(", ")})` : ""}`,
     `Onayınızı bekleyen: ${onayda.length}${onayda.length ? ` (${onayda.join(", ")})` : ""}`,
-    `Gönderilemeyen (sonra fal.ai ile): ${gonderilemedi.length}${gonderilemedi.length ? ` — ${gonderilemedi.slice(0, 30).join(", ")}${gonderilemedi.length > 30 ? " …" : ""}` : ""}`,
+    `Fotoğrafı gelmeyen → yarın tekrar listede: ${yarin.length}${yarin.length ? ` (${yarin.join(", ")})` : ""}`,
+    ...(bulunamiyor.length ? [`🔎 3 gün üst üste gelmeyen → "bulunamıyor" (Patron'a rapor gitti): ${bulunamiyor.join(", ")}`] : []),
+    `Eski gönderilemeyen (liste boşalınca sırayla tekrar istenir): ${gonderilemedi.length}`,
   ].join("\n");
   for (const k of kime) await tg(env, "sendMessage", { chat_id: k, text: metin });
 }
@@ -1515,7 +2171,9 @@ export async function gunSonuOzeti(env, simdi) {
 export async function ozelVideo(env, kod, n, aralik) {
   const modeller = await oku(env, "selin:modeller", {});
   const m = modeller[kod];
-  const v = ozelMi(m) && m.durum === "sitede" && m.taslak && m.taslak.videolar[Number(n)];
+  // 5 Kasım: 100 ve üstü = Pelin videosu (Selin'in arşivine yüklenmiş; model hangi yolla sitede olursa olsun)
+  const v = Number(n) >= 100 ? (await oku(env, `selin:pelinVid:${kod}`, [])).find((y) => y.n === Number(n))
+    : ozelMi(m) && m.durum === "sitede" && m.taslak && m.taslak.videolar[Number(n)];
   if (!v || v.boyut > VIDEO_SINIR) return new Response("yok", { status: 404 });
   const anahtar = `selin:v2yol:${kod}:${n}`;
   let yol = await oku(env, anahtar, null);
@@ -1530,6 +2188,290 @@ export async function ozelVideo(env, kod, n, aralik) {
   const h = new Headers({ "content-type": "video/mp4", "accept-ranges": "bytes", "cache-control": "public, max-age=3600", "access-control-allow-origin": "*" });
   for (const k of ["content-length", "content-range"]) if (r.headers.get(k)) h.set(k, r.headers.get(k));
   return new Response(r.body, { status: r.status, headers: h });
+}
+
+// ---------- VİDEO DENETİMİ (5 Kasım, Patron: "inen/inmeyen videolar", sessiz kayıp yok) ----------
+// Sitedeki her video, sitenin kullandığı yolla (/v2 ya da /v) Selin'in içinden denenir (ilk 1 KB). Ekibin son 14 günde Selin'e
+// gönderdiği videolar tek tek sınıflanır: büyük (Telegram botu 20 MB üstünü indiremez), format (MOV/HEVC), model sitede değil,
+// sitede ama listede yok, adres hata veriyor. Sonuç KV "venom:videoDenetim" (Venom akşam raporu + Patron). 3 saatte bir;
+// KV "venom:videoDenetimSimdi" → hemen. Büyük/inmeyen video için gönderene günde bir kez TEK mesaj: "tekrar gönder".
+const MB = (b) => `${(Number(b || 0) / 1048576).toFixed(1)} MB`;
+const VIDEO_PARCA = 18;
+async function videoDene(env, v, kod) {
+  const yeni = String(v).match(/^selin\/(\d{3,6})\/(\d+)$/);
+  const id = String(v).split("/").pop();
+  let r;
+  try { r = yeni ? await ozelVideo(env, yeni[1], yeni[2], "bytes=0-1023") : /^\d+$/.test(id) ? await siteVideo(env, id, "bytes=0-1023") : null; } catch (e) { return { ok: false, denenemedi: true, neden: `denenemedi: ${String(e && e.message).slice(0, 80)}` }; }
+  if (!r) return { ok: false, neden: "adres biçimi tanınmadı" };
+  const durum = r.status;
+  const bayt = new Uint8Array(await r.arrayBuffer().catch(() => new ArrayBuffer(0)));
+  if (![200, 206].includes(durum)) return { ok: false, durum, neden: durum === 413 ? "büyük (20 MB üstü — Telegram botu indiremez)" : durum === 404 ? "bulunamadı (kayıt yok ya da video değil)" : durum === 502 ? "Telegram'dan indirilemedi" : `HTTP ${durum}` };
+  const marka = bayt.length >= 12 && String.fromCharCode(...bayt.slice(4, 8)) === "ftyp" ? String.fromCharCode(...bayt.slice(8, 12)) : null;
+  const iphone = durum === 206 && Boolean(r.headers.get("content-range")) && r.headers.get("accept-ranges") === "bytes";
+  return { ok: true, durum, marka, mov: marka === "qt  ", iphone, boy: Number((r.headers.get("content-range") || "").split("/")[1]) || null, kod };
+}
+export async function videoDenetimAdimi(env, simdi, { zorla = false } = {}) {
+  // Tek seferlik (5 Kasım): ilk denetim istek sınırına takıldı → "tekrar istendi" işaretleri sıfırlanır
+  if (await env.KAYIT.get("venom:videoTekrarSifirla")) {
+    await env.KAYIT.delete("venom:videoTekrarSifirla");
+    for (const on of ["selin:tekrarIstendi:", "selin:tekrarMesaj:"]) {
+      const ks = ((await Promise.resolve().then(() => env.KAYIT.list({ prefix: on })).catch(() => ({ keys: [] }))).keys || []).map((k) => k.name);
+      for (const k of ks) await env.KAYIT.delete(k);
+    }
+  }
+  const simdiIste = await env.KAYIT.get("venom:videoDenetimSimdi");
+  if (simdiIste) await env.KAYIT.delete("venom:videoDenetimSimdi");
+  // Cloudflare tek çalışmada en fazla 50 dış istek: her çalışmada PARCA video denenir, kalan sonraki çalışmada (5 dk)
+  let durum = simdiIste || zorla ? null : await oku(env, "selin:videoDenetimDurum", null);
+  if (!durum) {
+    const son = await oku(env, "selin:videoDenetimZaman", 0);
+    if (!zorla && !simdiIste && simdi - son < 3 * 3600) return null;
+    await yazKV(env, "selin:videoDenetimZaman", simdi);
+    durum = { basla: simdi, i: 0, site: [] };
+  }
+  const { liste } = await siteVerisi(env);
+  const hepsi = liste.flatMap((u) => (u.videolar || []).map((v) => ({ kod: String(u.kod), v })));
+  for (const x of hepsi.slice(durum.i, durum.i + VIDEO_PARCA)) {
+    const d = await videoDene(env, x.v, x.kod);
+    durum.site.push({ kod: x.kod, v: x.v, ok: d.ok, neden: d.neden || null, mov: Boolean(d.mov), iphone: Boolean(d.iphone), denenemedi: Boolean(d.denenemedi) });
+    durum.i++;
+  }
+  if (durum.i < hepsi.length) { await yazKV(env, "selin:videoDenetimDurum", durum, 86400); return null; }
+  await env.KAYIT.delete("selin:videoDenetimDurum");
+  const modeller = await oku(env, "selin:modeller", {});
+  const site = durum.site, sorunlar = [];
+  for (const d of site) {
+    if (d.denenemedi) continue; // Selin'in kendi sınırı/ağ hatası: video bozuk sayılmaz, gönderene mesaj gitmez (sonraki turda yeniden)
+    if (!d.ok) sorunlar.push({ kod: d.kod, v: d.v, tur: "sitede-bozuk", neden: d.neden });
+    else if (d.mov) sorunlar.push({ kod: d.kod, v: d.v, tur: "format", neden: "MOV (QuickTime) — bazı tarayıcılarda oynamayabilir" });
+  }
+  const sinir = simdi - 14 * 86400;
+  for (const [kod, x] of Object.entries(modeller)) {
+    if (!ozelMi(x) || Math.max(x.sonMedya || 0, x.zaman || 0) < sinir) continue;
+    const vids = (x.medya || []).filter((y) => y.tur === "video");
+    if (!vids.length) continue;
+    const u = liste.find((y) => String(y.kod) === kod);
+    vids.forEach((y, i) => {
+      const k = { kod, n: i, boyut: y.boyut || 0, belge: Boolean(y.belge), uid: y.uid || null, kim: x.gonderen || null, tarih: Math.max(x.sonMedya || 0, x.zaman || 0) };
+      if ((y.boyut || 0) > VIDEO_SINIR) sorunlar.push({ ...k, tur: "buyuk", neden: `${MB(y.boyut)} — Telegram botu 20 MB üstünü indiremez` });
+      else if (!u) sorunlar.push({ ...k, tur: "sitede-degil", neden: `model sitede değil (Selin durumu: ${x.durum || "?"})` });
+      else if (!(u.videolar || []).includes(`selin/${kod}/${i}`)) sorunlar.push({ ...k, tur: "listede-yok", neden: "model sitede ama bu video sitenin listesinde yok" });
+    });
+  }
+  const sonuc = { zaman: simdi, siteVideo: site.length, denenemedi: site.filter((d) => d.denenemedi).length, calisan: site.filter((d) => d.ok).length, iphoneUygun: site.filter((d) => d.ok && d.iphone).length, sorunlar: sorunlar.slice(0, 200) };
+  // Gönderene "tekrar gönder" (büyük ya da bozuk; günde bir kez, tek mesaj, aynı video bir kez)
+  const kisiye = {};
+  for (const s of sorunlar.filter((y) => ["buyuk", "sitede-bozuk"].includes(y.tur))) {
+    const m = modeller[s.kod];
+    const kim = s.kim || (m && m.gonderen);
+    if (!kim || (m && !["sitede", "onayda", "geldi", "hazirlanamadi"].includes(m.durum))) continue;
+    const isaret = `selin:tekrarIstendi:${s.uid || `${s.kod}-${s.v || s.n}`}`;
+    if (await oku(env, isaret, null)) continue;
+    await yazKV(env, isaret, simdi, 30 * 86400);
+    (kisiye[kim] = kisiye[kim] || []).push(s);
+  }
+  for (const [kim, l] of Object.entries(kisiye)) {
+    if (true) continue; // 6 Kasım: yerine siteDefteriAdimi günde bir TEK liste gönderir
+    const r = await tg(env, "sendMessage", { chat_id: kim, text: [`📹 Bu modellerin videosu siteye KONAMADI, lütfen tekrar gönderin:`, ...l.map((s) => `• ${s.kod} — ${s.neden}`), "",
+      "Nasıl: videoyu NORMAL video olarak gönderin (\"dosya olarak\" DEĞİL; Telegram sıkıştırır), 20 MB altında. Yazısına sadece kodu yazın (ör. 3612). Model sitedeyse video doğrudan siteye eklenir; fotoğrafları tekrar göndermeyin."].join("\n") }).catch(() => null);
+    if (r && r.ok) { await yazKV(env, `selin:tekrarMesaj:${kim}:${gunAnahtari(simdi)}`, 1, 2 * 86400); sonuc.istenen = [...(sonuc.istenen || []), ...l.map((y) => y.kod)]; }
+    else for (const y of l) await env.KAYIT.delete(`selin:tekrarIstendi:${y.uid || `${y.kod}-${y.v || y.n}`}`);
+  }
+  await env.KAYIT.put("venom:videoDenetim", JSON.stringify(sonuc), { expirationTtl: 30 * 86400 });
+  return sonuc;
+}
+// 13 Kasım (Patron, kural 62): sitedeki modele SONRADAN gelen video Merdan ya da Hemra onayı olmadan siteye girmez.
+// Kart (Patron onaylı yazı): "🎬 <kod> için yeni video geldi. Siteye ekleyeyim mi?" [✅ Ekle] [❌ Ekleme] → Merdan + Hemra; ilk basan geçerli.
+const gecVideoAlicilar = async (env) => { const l = [...new Set([...kimlikler(env.BR_SORUMLU).slice(0, 1), ...kimlikler(env.HEMRA_ID).slice(0, 1)])]; return l.length ? l : sahipler(env); };
+export async function gecVideoOnayKarti(env, y, simdi) {
+  const bekleyen = await oku(env, "selin:videoOnay", {});
+  const a = `${y.kod}:${y.id}`;
+  if (bekleyen[a]) return; // aynı video için ikinci kart açılmaz (kural 39)
+  const kartlar = [];
+  for (const k of await gecVideoAlicilar(env)) {
+    const r = await tg(env, "sendMessage", { chat_id: k, text: `🎬 ${y.kod} için yeni video geldi. Siteye ekleyeyim mi?`, reply_markup: { inline_keyboard: [[{ text: "✅ Ekle", callback_data: `sn:${y.kod}:${y.id}` }, { text: "❌ Ekleme", callback_data: `sm:${y.kod}:${y.id}` }]] } }).catch(() => null);
+    if (r && r.ok && r.result) kartlar.push([String(k), r.result.message_id]);
+  }
+  bekleyen[a] = { ...y, kartlar, acildi: simdi };
+  await yazKV(env, "selin:videoOnay", bekleyen);
+  await defterSatir(env, "selin", { id: `selin:gecvideo:${a}`, tur: "onay", kod: String(y.kod), ne: "Sonradan gelen video: siteye eklensin mi?", kim: "Merdan / Hemra", durum: "acik", bot: "selin", acildi: simdi, guncel: simdi }).catch(() => null);
+}
+async function gecVideoKarari(env, cq, kod, id, ekle, kim, simdi, cevapla) {
+  const bekleyen = await oku(env, "selin:videoOnay", {});
+  const a = `${kod}:${id}`, y = bekleyen[a];
+  if (!y) return cevapla("Bu karta zaten cevap verildi.");
+  delete bekleyen[a];
+  await yazKV(env, "selin:videoOnay", bekleyen);
+  if (ekle) await yazKV(env, "selin:videoEkle", [...(await oku(env, "selin:videoEkle", [])), { kod: y.kod, id: y.id, kim: y.kim, zaman: simdi, onaylayan: kim }].slice(-50));
+  const sonuc = ekle ? `✅ ${kim}: ekle — video siteye ekleniyor.` : `❌ ${kim}: ekleme — video siteye girmedi.`;
+  for (const [chat, mesaj] of y.kartlar || []) await tg(env, "editMessageText", { chat_id: chat, message_id: mesaj, text: `🎬 ${kod} için yeni video geldi.\n${sonuc}` }).catch(() => null);
+  await defterSatir(env, "selin", { id: `selin:gecvideo:${a}`, tur: "onay", kod: String(kod), ne: "Sonradan gelen video: siteye eklensin mi?", kim, durum: "bitti", bot: "selin", acildi: y.acildi || simdi, guncel: simdi, kanit: ekle ? `${kim} onayladı` : `${kim} istemedi` }).catch(() => null);
+  return cevapla(ekle ? "Ekleniyor" : "Eklenmedi");
+}
+// Onaylanan geç video: taslağa eklenmişti; sitenin listesine girer
+export async function siteVideoEkleAdimi(env, simdi) {
+  const l = await oku(env, "selin:videoEkle", []);
+  if (!l.length) return;
+  await env.KAYIT.delete("selin:videoEkle");
+  const { liste } = await siteVerisi(env);
+  const notlar = [];
+  let degisti = false;
+  for (const y of l) {
+    const u = liste.find((z) => String(z.kod) === String(y.kod));
+    const yol = `selin/${y.kod}/${y.id}`;
+    if (!u) { notlar.push(`⚠️ ${y.kod}: video eklenemedi — model sitede değil`); continue; }
+    if (!(u.videolar || []).includes(yol)) { u.videolar = [yol, ...(u.videolar || [])]; degisti = true; notlar.push(`🎬 ${y.kod}: yeni video siteye eklendi`); }
+  }
+  if (degisti) await siteyeYaz(env, [], liste, `Selin: tekrar gönderilen video siteye eklendi (${notlar.filter((n) => n.startsWith("🎬")).map((n) => n.split(":")[0].slice(3)).join(", ")})`);
+  for (const y of l) if (y.kim) await tg(env, "sendMessage", { chat_id: y.kim, text: notlar.filter((n) => n.includes(` ${y.kod}:`)).join("\n") || `${y.kod}: işlendi` }).catch(() => null);
+}
+// Kemal kanala video koyunca (5 Kasım, Patron): aynı video siteye de. StokDO kuyruğu "kanalVideo" = { kod, mesajlar: [kanal mesaj no],
+// sadeceVideosuzsa }. Mesaj arşive iletilir → video mu, boyut, file_unique_id; sitede aynı video varsa (uid) eklenmez.
+async function siteVideoUidleri(env, u, modeller) {
+  const uidler = new Set();
+  const x = modeller[String(u.kod)];
+  const vids = ((x && x.medya) || []).filter((y) => y.tur === "video");
+  const pv = await oku(env, `selin:pelinVid:${u.kod}`, []);
+  for (const v of u.videolar || []) {
+    const m = String(v).match(/^selin\/(\d{3,6})\/(\d+)$/);
+    if (m && Number(m[2]) >= 100) { const p = pv.find((y) => y.n === Number(m[2])); if (p && p.uid) uidler.add(p.uid); }
+    else if (m) { const y = vids[Number(m[2])]; if (y && y.uid) uidler.add(y.uid); }
+    else { const c = await oku(env, `selin:vid:${String(v).split("/").pop()}`, null); if (c && c.uid) uidler.add(c.uid); }
+  }
+  return uidler;
+}
+// 6 Kasım (temizlik B2): sitede aynı modelde AYNI video iki kez mi (Telegram dosya kimliği)? KV "venom:siteTekrarBul" → sonuç
+// "venom:siteTekrarSonuc" = [{ kod, videolar: [fazla adresler] }] (Patron onayıyla Venom kartından kaldırılır)
+// ---------- SİTE DEFTERİ (6 Kasım, Patron): TEK DOĞRU LİSTE — KV "venom:siteDefteri" ----------
+// Sitedeki her model: kod, marka (Sami'den, kesin değilse "belirsiz" + sebep), renkler, fotoğraf sayısı, video sayısı / oynayan,
+// son eklenme, gizli, stok, Merdan'dan video bekleniyor mu (20 MB üstü gelip yerine yenisi gelmeyen). Venom, Kemal, Pelin, Sami bu deftere bakar.
+// Her gece baştan sayılır; site her değiştiğinde (siteyeYaz) hemen güncellenir (marka yeni modeller için sorulur).
+const MB20 = 20 * 1024 * 1024;
+export async function siteDefteriYenile(env, simdi, { liste = null, tam = false } = {}) {
+  if (!liste) liste = (await siteVerisi(env)).liste;
+  const modeller = await oku(env, "selin:modeller", {});
+  const eski = (await env.KAYIT.get("venom:siteDefteri", "json").catch(() => null)) || { modeller: {} };
+  const vd = (await env.KAYIT.get("venom:videoDenetim", "json").catch(() => null)) || {};
+  const bozuk = new Set((vd.sorunlar || []).filter((x) => x.tur === "sitede-bozuk").map((x) => x.v));
+  const stok = env.STOK ? ((await stokIste2(env, "/toplu", { kodlar: liste.map((u) => String(u.kod)) })) || {}) : {};
+  const defter = {}, duzeltme = [];
+  for (const u of liste) {
+    const kod = String(u.kod), e = eski.modeller[kod];
+    let marka = e && e.marka && e.marka !== "belirsiz" && !tam ? { marka: e.marka } : await markaKesin(env, kod, { defterden: false }).catch(() => ({ marka: null, hata: "okunamadı" }));
+    const x = modeller[kod], vids = ((x && x.medya) || []).filter((y) => y.tur === "video");
+    // bekleniyor: Merdan'ın gönderdiği bir video 20 MB üstü geldi (siteye konamadı) ve sonradan yeniden gönderilen uygun video yok
+    const sonBuyuk = vids.reduce((a, y, i) => (y.boyut > MB20 ? i : a), -1);
+    const bekleniyor = sonBuyuk >= 0 && !vids.some((y) => y.yeniden && !(y.boyut > MB20));
+    const kart = await env.KAYIT.get(`pelinboy:${kod}`, "json").catch(() => null);
+    const yazi = (u.renkler && u.renkler.length) || (kart && kart.renk) ? null : await env.KAYIT.get(`yazi:${kod}`, "json").catch(() => null); // kanal yazısındaki renkler (İngilizce)
+    const renkler = (u.renkler && u.renkler.length) ? u.renkler : kart && kart.renk ? [kart.renk] : yazi && yazi.renkEmin && (yazi.renkler || []).length ? yazi.renkler : [];
+    const v = u.videolar || [];
+    defter[kod] = { kod, marka: marka.marka || "belirsiz", ...(marka.marka ? {} : { markaNot: marka.hata || "Sami'de kayıt yok" }), renkler, foto: (u.fotolar || []).length, video: v.length,
+      videoOynuyor: v.filter((y) => !bozuk.has(y)).length, eklenme: u.eklenme || null, gizli: Boolean(u.gizli), stok: (stok[kod] || {}).toplam ?? null,
+      videoBekleniyor: bekleniyor, ...(bekleniyor ? { bekleyenMb: Math.round(vids[sonBuyuk].boyut / 1048576), gonderen: (x && x.gonderen) || null } : {}) };
+    if (e && e.videoBekleniyor !== defter[kod].videoBekleniyor) duzeltme.push(`${kod}: video bekleniyor ${e.videoBekleniyor ? "→ HAYIR (video gelmiş)" : "→ EVET"}`);
+    if (e && e.video !== defter[kod].video) duzeltme.push(`${kod}: video sayısı ${e.video} → ${defter[kod].video}`);
+    if (e && e.marka !== defter[kod].marka) duzeltme.push(`${kod}: marka ${e.marka} → ${defter[kod].marka}`);
+  }
+  // eski/yanlış iç kayıtlar: Selin "sitede" diyor ama sitede yok → "kaldirildi"; sitede var ama kayıt "istendi/bekliyor" → "sitede"
+  let mdeg = false;
+  for (const [k, m] of Object.entries(modeller)) {
+    if (!ozelMi(m)) continue;
+    if (m.durum === "sitede" && !defter[k]) { modeller[k] = { ...m, durum: "kaldirildi", duzeltme: simdi }; mdeg = true; duzeltme.push(`${k}: Selin kaydı "sitede" idi, sitede yok → "kaldırıldı"`); }
+    else if (defter[k] && ["istendi", "bekliyor", "bulunamiyor", "gonderilemedi"].includes(m.durum)) { modeller[k] = { ...m, durum: "sitede", duzeltme: simdi }; mdeg = true; duzeltme.push(`${k}: Selin kaydı "${m.durum}" idi, sitede var → "sitede"`); }
+  }
+  if (mdeg) await yazKV(env, "selin:modeller", modeller);
+  const sonuc = { zaman: simdi, sayi: liste.length, modeller: defter };
+  await env.KAYIT.put("venom:siteDefteri", JSON.stringify(sonuc));
+  if (duzeltme.length) { const l = (await env.KAYIT.get("venom:siteDefteriDuzeltme", "json").catch(() => null)) || []; await env.KAYIT.put("venom:siteDefteriDuzeltme", JSON.stringify([...l, { zaman: simdi, duzeltme }].slice(-20)), { expirationTtl: 14 * 86400 }); }
+  return { sayi: liste.length, duzeltme };
+}
+export async function siteDefteriAdimi(env, simdi) {
+  const simdiIste = await env.KAYIT.get("venom:defterSimdi");
+  if (simdiIste) await env.KAYIT.delete("venom:defterSimdi");
+  const gece = saat(simdi) >= 3 && saat(simdi) < 5 && !(await oku(env, `selin:defter:${gunAnahtari(simdi)}`, null));
+  if (simdiIste || gece) { await siteDefteriYenile(env, simdi, { tam: true }); await yazKV(env, `selin:defter:${gunAnahtari(simdi)}`, 1, 2 * 86400); }
+  // Merdan'a günde BİR kez tek liste (11:00 sonrası): deftere göre videosu gerçekten beklenen modeller
+  if (saat(simdi) < 11 || saat(simdi) >= 19 || (await oku(env, `selin:videoHatirlat:${gunAnahtari(simdi)}`, null))) return;
+  const d = (await env.KAYIT.get("venom:siteDefteri", "json").catch(() => null)) || { modeller: {} };
+  const bek = Object.values(d.modeller).filter((m) => m.videoBekleniyor && !m.gizli);
+  await yazKV(env, `selin:videoHatirlat:${gunAnahtari(simdi)}`, 1, 2 * 86400);
+  if (!bek.length) return;
+  const kisiye = {};
+  for (const m of bek) { const k = String(m.gonderen || (await sahipler(env))[0] || ""); if (k) (kisiye[k] = kisiye[k] || []).push(m); }
+  for (const [k, l] of Object.entries(kisiye)) await tg(env, "sendMessage", { chat_id: k, text: [`📹 Videosu beklenen modeller (${l.length}):`, ...l.map((m, i) => `${i + 1}. ${m.kod} — önceki video ${m.bekleyenMb} MB geldi, siteye konamadı`), "", "Lütfen NORMAL video olarak (📎 dosya olarak DEĞİL), 20 MB altı gönderin; yazısına sadece kodu yazın. Video doğrudan siteye eklenir."].join("\n") }).catch(() => null);
+}
+// 6 Kasım (yedek): her gece (03–05) Selin'in iç kayıtları KV "yedek:<gün>:selin" (8 gün). Geri yükleme: araclar/yedek-geri.py
+export async function selinYedekAdimi(env, simdi) {
+  // Geri yükleme (tek seferlik): KV "venom:yedekGeriYukle:selin" = "YYYY-AA-GG" → o günün yedeği iç kayda yazılır
+  const gy = await env.KAYIT.get("venom:yedekGeriYukle:selin");
+  if (gy) {
+    await env.KAYIT.delete("venom:yedekGeriYukle:selin");
+    const y = await env.KAYIT.get(`yedek:${gy}:selin`, "json");
+    if (y && y.veri) for (const [k, v] of Object.entries(y.veri)) if (v != null) await (typeof v === "string" ? env.KAYIT.put(k, v) : yazKV(env, k, v));
+    await env.KAYIT.put("venom:yedekGeriYukleSonuc:selin", JSON.stringify({ zaman: simdi, gun: gy, ok: Boolean(y), anahtar: y ? Object.keys(y.veri).length : 0 }), { expirationTtl: 7 * 86400 });
+  }
+  const s = saat(simdi);
+  if (s < 3 || s >= 5 || (await oku(env, `selin:yedek:${gunAnahtari(simdi)}`, null))) return;
+  const veri = { "selin:modeller": await oku(env, "selin:modeller", {}), "selin:sahip": await env.KAYIT.get("selin:sahip") };
+  for (let i = 0; i < 3; i++) { const g = gunAnahtari(simdi - i * 86400); veri[`selin:istek:${g}`] = await oku(env, `selin:istek:${g}`, null); }
+  await env.KAYIT.put(`yedek:${gunAnahtari(simdi)}:selin`, JSON.stringify({ zaman: simdi, veri }), { expirationTtl: 8 * 86400 });
+  await yazKV(env, `selin:yedek:${gunAnahtari(simdi)}`, 1, 2 * 86400);
+}
+export async function siteTekrarBulAdimi(env, simdi) {
+  if (!(await env.KAYIT.get("venom:siteTekrarBul"))) return;
+  const { liste } = await siteVerisi(env);
+  const modeller = await oku(env, "selin:modeller", {});
+  const sonuc = [];
+  for (const u of liste) {
+    const x = modeller[String(u.kod)];
+    const vids = ((x && x.medya) || []).filter((y) => y.tur === "video");
+    const pv = await oku(env, `selin:pelinVid:${u.kod}`, []);
+    const gor = new Map(), fazla = [];
+    for (const v of u.videolar || []) {
+      const m = String(v).match(/^selin\/(\d{3,6})\/(\d+)$/);
+      let uid = null;
+      if (m && Number(m[2]) >= 100) { const p2 = pv.find((y) => y.n === Number(m[2])); uid = p2 && (p2.uid || p2.kaynak); }
+      else if (m) { const y = vids[Number(m[2])]; uid = y && y.uid; }
+      else { const c = await oku(env, `selin:vid:${String(v).split("/").pop()}`, null); uid = c && c.uid; }
+      if (uid && gor.has(uid)) fazla.push(v); else if (uid) gor.set(uid, v);
+    }
+    if (fazla.length) sonuc.push({ kod: String(u.kod), videolar: fazla, fotolar: [] });
+  }
+  if (await env.KAYIT.put("venom:siteTekrarSonuc", JSON.stringify({ zaman: simdi, sonuc }), { expirationTtl: 7 * 86400 }).then(() => true).catch(() => false)) await env.KAYIT.delete("venom:siteTekrarBul").catch(() => null);
+}
+export async function kanalVideoAdimi(env, simdi) {
+  const isler = await kuyruguAl(env, "kanalVideo");
+  if (!isler.length) return;
+  const arsiv = await oku(env, "arsiv", null), kanal = await oku(env, "kanal", null);
+  if (!arsiv || !kanal) return;
+  const { liste } = await siteVerisi(env);
+  const modeller = await oku(env, "selin:modeller", {});
+  const notlar = [], sorun = [];
+  for (const x of isler) {
+    const u = liste.find((y) => String(y.kod) === String(x.kod));
+    if (!u || (x.sadeceVideosuzsa && (u.videolar || []).length)) continue;
+    const bilinen = await siteVideoUidleri(env, u, modeller);
+    for (const id of (x.mesajlar || []).filter((n) => Number(n) > 0).slice(0, 10)) {
+      const r = await tg(env, "forwardMessage", { chat_id: arsiv.id, from_chat_id: kanal.id, message_id: Number(id), disable_notification: true }).catch(() => null);
+      const m = r && r.ok && (r.result.video || r.result.animation);
+      if (!m) continue;
+      if ((m.file_size || 0) > VIDEO_SINIR) { sorun.push({ kod: String(x.kod), v: `kanal/${id}`, tur: "buyuk", neden: `kanaldaki video ${MB(m.file_size)} — Telegram botu 20 MB üstünü indiremez`, zaman: simdi }); continue; }
+      if (bilinen.has(m.file_unique_id)) continue;
+      await yazKV(env, `selin:vid:${id}`, { file_id: m.file_id, boyut: m.file_size || 0, w: m.width || 0, h: m.height || 0, uid: m.file_unique_id });
+      u.videolar = [`${kanal.kullanici || "kanal"}/${id}`, ...(u.videolar || [])];
+      bilinen.add(m.file_unique_id);
+      notlar.push(String(x.kod));
+    }
+  }
+  if (notlar.length) {
+    await siteyeYaz(env, [], liste, `Selin: kanaldaki video siteye eklendi (${[...new Set(notlar)].join(", ")})`);
+    for (const k of new Set(notlar)) { const u = liste.find((y) => String(y.kod) === k); await env.KAYIT.put(`venom:siteSonEkleme:${k}`, JSON.stringify({ zaman: simdi, fotolar: [], videolar: (u.videolar || []).slice(0, 1) }), { expirationTtl: 14 * 86400 }).catch(() => null); }
+  }
+  if (notlar.length || sorun.length) {
+    const l = await oku(env, "venom:kanalVideoSonuc", []);
+    await env.KAYIT.put("venom:kanalVideoSonuc", JSON.stringify([...l, ...[...new Set(notlar)].map((k) => ({ kod: k, ok: true, zaman: simdi })), ...sorun.map((y) => ({ ...y, ok: false }))].slice(-50)), { expirationTtl: 7 * 86400 });
+  }
 }
 
 // ---------- Toplu yükleme (kullanıcı kararı, 27 Ekim) ----------
@@ -1873,7 +2815,9 @@ async function kareSecildi(env, cq, kod, n, kim, simdi, cevapla) {
 // ---------- 4) Telegram: düğmeler ve komutlar ----------
 
 export async function guncelleme(u, env) {
-  if (u.callback_query) return dugme(u.callback_query, env);
+  if (u.message) await defterGelen(env, "selin", u.message); // 18 Kasım (kural 98): gelen mesaj tek deftere (sadece kayıt)
+  if (u.callback_query && u.callback_query.data === GUNCEL) return tg(env, "answerCallbackQuery", { callback_query_id: u.callback_query.id, text: "⏩ Güncel kart aşağıda" });
+  if (u.callback_query) { await defterKarar(env, "selin", u.callback_query); return dugme(u.callback_query, env); }
   if (u.my_chat_member) return grupUyeligi(u.my_chat_member, env, "selin", "🌸 Selin (site)", tg);
   const m = u.message;
   if (!m || m.chat.type !== "private" || !m.from) return;
@@ -1898,6 +2842,12 @@ export async function guncelleme(u, env) {
       : m.video ? { file_id: m.video.file_id, tur: "video", boyut: m.video.file_size || 0 }
         : belgeVideoMu(m.document) ? { file_id: m.document.file_id, tur: "video", boyut: m.document.file_size || 0, belge: true } : null; // "dosya olarak" video (IMG_4581.MP4)
   if (medya) {
+    // 5 Kasım: 20 MB üstü video hemen söylenir (Telegram botu indiremez → sitede oynamaz); kayıt Venom raporu için
+    if (medya.tur === "video" && (medya.boyut || 0) > VIDEO_SINIR) {
+      const l = await oku(env, "venom:videoGelenBuyuk", []);
+      await env.KAYIT.put("venom:videoGelenBuyuk", JSON.stringify([...l, { zaman: simdi, kim: kisiAdi(m.from), kod: (String(m.caption || "").match(/\b(\d{3,6})\b/) || [])[1] || null, boyut: medya.boyut, belge: Boolean(medya.belge) }].slice(-50)), { expirationTtl: 14 * 86400 });
+      await yaz(`⚠️ Bu video ${MB(medya.boyut)} — Telegram botları 20 MB üstünü indiremez, sitede OYNAMAZ.\nLütfen NORMAL video olarak gönderin (📎 "dosya olarak" DEĞİL; Telegram sıkıştırır) ya da sıkıştırıp tekrar gönderin. Yazısına kodu yazın.`);
+    }
     const r = String(m.caption || "").trim().match(/^(\d{3,6})\s*(ask[ıi]|manken)/i);
     if (!r) return ozelMedya(env, m, { ...medya, uid: (m.document || m.video || (m.photo && m.photo[m.photo.length - 1]) || {}).file_unique_id || medya.file_id, w: (m.photo ? m.photo[m.photo.length - 1].width : m.video ? m.video.width : 0) || 0, h: (m.photo ? m.photo[m.photo.length - 1].height : m.video ? m.video.height : 0) || 0 }, simdi);
     const kod = r[1];
@@ -1953,7 +2903,7 @@ export async function guncelleme(u, env) {
   if (komut === "/yok") {
     const modeller = await oku(env, "selin:modeller", {});
     const kodlar = arg.filter((k) => /^\d{3,6}$/.test(k));
-    for (const k of kodlar) modeller[k] = { ...(modeller[k] || {}), kaynak: "ozel", durum: "gonderilemedi", zaman: simdi };
+    for (const k of kodlar) modeller[k] = { ...(modeller[k] || {}), kaynak: "ozel", durum: "gonderilemedi", zaman: simdi, yokDendi: true };
     await yazKV(env, "selin:modeller", modeller);
     return yaz(kodlar.length ? `Tamam: ${kodlar.join(", ")} gönderilemeyenlere alındı (sonra fal.ai ile).${await kalanSatiri(env, simdi, modeller)}` : "Örnek: /yok 3503 3518");
   }
@@ -1987,9 +2937,8 @@ async function siteListesi(env, sohbet, sayfa) {
   const parca = liste.slice((sayfa - 1) * boy, sayfa * boy);
   return tg(env, "sendMessage", {
     chat_id: sohbet,
-    text: `Sitedeki modeller (${liste.length}) — sayfa ${sayfa}:\n${parca.map((u) => `• ${u.kod} — ${u.baslik} · ${env.SITE_URL}/#model/${encodeURIComponent(u.kod)}`).join("\n")}\n\nKaldırmak için düğmeye basın (onay sorulur). Sonraki sayfa: /site ${sayfa + 1}`,
+    text: `Sitedeki modeller (${liste.length}) — sayfa ${sayfa}:\n${parca.map((u) => `• ${u.kod} — ${u.baslik} · ${env.SITE_URL}/#model/${encodeURIComponent(u.kod)}`).join("\n")}\n\nSiteden kaldırma sadece Patron ve Venom'dadır. Sonraki sayfa: /site ${sayfa + 1}`,
     disable_web_page_preview: true,
-    reply_markup: { inline_keyboard: parca.map((u) => [{ text: `🗑 ${u.kod} siteden kaldır`, callback_data: `sk:${u.kod}` }]) },
   });
 }
 
@@ -2052,15 +3001,21 @@ async function dugme(cq, env) {
     await cevapla("Siteye yükleniyor...");
     try {
       const link = await siteyeYukle(env, kod, kim, simdi);
+      try { await yeniModelBildir(env, kod, kim, simdi); } catch { /* Kemal'e haber gidemezse site yüklemesi yine tamam */ }
       for (const [k, id] of kartlar) await tg(env, "editMessageText", { chat_id: k, message_id: id, text: `✅ ${kod} siteye eklendi (${kim}). Sayfa 1–2 dakikada yayında:\n${link}`, disable_web_page_preview: true });
     } catch (e) {
       const geri = await oku(env, "selin:modeller", {});
       geri[kod].durum = "onayda";
       await yazKV(env, "selin:modeller", geri);
-      await tg(env, "sendMessage", { chat_id: cq.message.chat.id, text: `⚠️ ${kod} siteye yüklenemedi: ${e.message}. Taslak duruyor, tekrar deneyebilirsiniz.` });
+      if (ghGecici(e) && (await ghTekrarEkle(env, { tur: "onay", kod, kim, chat: cq.message.chat.id, kartlar, hata: String(e.message).slice(0, 160) }, simdi))) // 6 Kasım: vazgeçme
+        await tg(env, "sendMessage", { chat_id: cq.message.chat.id, text: `⏳ ${kod}: GitHub şu an hata veriyor (${e.message}). Vazgeçmiyorum: 10 dk ve 30 dk sonra kendim tekrar deneyeceğim, yüklenince haber veririm.` });
+      else await tg(env, "sendMessage", { chat_id: cq.message.chat.id, text: `⚠️ ${kod} siteye yüklenemedi: ${e.message}. Taslak duruyor, tekrar deneyebilirsiniz.` });
     }
     return;
   }
+  // 13 Kasım (Patron, kural 41 ve 61): siteden kaldırma sadece Venom'dan (stok kontrolüyle) gelir — eski karttaki düğme çalışmaz
+  if (islem === "sk" || islem === "se") return cevapla("Siteden kaldırma sadece Patron ve Venom'dadır.");
+  if (islem === "sn" || islem === "sm") return gecVideoKarari(env, cq, kod, Number(ek), islem === "sn", kim, simdi, cevapla);
   if (islem === "sk") {
     await cevapla("Emin misiniz?");
     return tg(env, "editMessageReplyMarkup", { ...benim, reply_markup: { inline_keyboard: [[{ text: `🗑 Evet, ${kod} siteden kalksın`, callback_data: `se:${kod}` }, { text: "↩️ Vazgeç", callback_data: "sv0:" }]] } });
@@ -2076,4 +3031,53 @@ async function dugme(cq, env) {
   }
   if (islem === "sv0") return cevapla("Vazgeçildi");
   return cevapla("Geçersiz düğme.");
+}
+
+// 17 Kasım (Patron): MAĞAZA HATTI → PELİN yolu. Patron'un onayladığı Pelin fotoğrafları (sitede OLMAYAN, Selin'in listesindeki model) Selin'in
+// kaydına girer; sonra Selin'in MEVCUT yolu çalışır (açıklama taslağı + site onay kartı sahiplere). Merdan'ın akışı değişmez.
+// Fotoğraflar arşiv kanalına konur (Selin'in kendi dosya kimlikleri için; kareGeldi ile aynı yöntem).
+export async function pelinYeniModelAdimi(env, simdi) {
+  const isler = await kuyruguAl(env, "pelinYeniModel");
+  if (!isler.length) return;
+  const arsiv = await oku(env, "arsiv", null);
+  if (!arsiv) { for (const x of isler) await kuyrugaEkle(env, "pelinYeniModel", x); return; } // arşiv yoksa iş kaybolmaz
+  for (const x of isler) {
+    const kod = String(x.kod || "");
+    try {
+      if ((await sitedekiKodlar(env)).has(kod)) { await yazKV(env, "selin:hata", { zaman: simdi, hata: `pelinYeniModel ${kod}: model zaten sitede — eklenmedi` }, 7 * 86400); continue; }
+      const medya = [];
+      for (const [i, url] of (x.fotolar || []).slice(0, POZ_EN_FAZLA).entries()) {
+        const r = await tg(env, "sendPhoto", { chat_id: arsiv.id, disable_notification: true, photo: String(url), caption: i === 0 ? `🤖 ${kod} — Pelin (mağaza askı fotoğrafından, Patron onaylı)` : undefined });
+        const b = r && r.ok && r.result.photo ? r.result.photo[r.result.photo.length - 1] : null;
+        if (b) medya.push({ file_id: b.file_id, tur: "foto", belge: false, boyut: b.file_size || 0, w: b.width || 0, h: b.height || 0, uid: b.file_unique_id });
+      }
+      if (x.video) {
+        const r = await tg(env, "sendVideo", { chat_id: arsiv.id, disable_notification: true, video: String(x.video), supports_streaming: true });
+        const v = r && r.ok && r.result.video;
+        if (v) medya.push({ file_id: v.file_id, tur: "video", belge: false, boyut: v.file_size || 0, w: v.width || 0, h: v.height || 0, uid: v.file_unique_id });
+      }
+      if (!medya.some((m) => m.tur === "foto")) { await yazKV(env, "selin:hata", { zaman: simdi, hata: `pelinYeniModel ${kod}: fotoğraflar arşive konamadı` }, 7 * 86400); if ((x.deneme || 0) < 3) await kuyrugaEkle(env, "pelinYeniModel", { ...x, deneme: (x.deneme || 0) + 1 }).catch(() => null); continue; }
+      const modeller = await oku(env, "selin:modeller", {});
+      const eski = modeller[kod] || {};
+      modeller[kod] = { ...eski, kaynak: "ozel", durum: "geldi", medya, kart: [], gonderen: null, hata: 0, bildirildi: true, kacirma: 0, pelin: { isId: x.id, zaman: simdi }, sonMedya: simdi - 120 };
+      await yazKV(env, "selin:modeller", modeller);
+      await defterIs(env, "selin", `${kod}: Pelin fotoğrafları (mağaza → Pelin, Patron onaylı) alındı — taslak hazırlanıyor`, { kod }).catch(() => null);
+    } catch (e) {
+      await yazKV(env, "selin:hata", { zaman: simdi, hata: `pelinYeniModel ${kod}: ${String(e && e.message).slice(0, 200)}` }, 7 * 86400);
+    }
+  }
+}
+
+// 17 Kasım (Patron): BULUT FFMPEG TETİĞİ — GitHub'ın kendi zamanlayıcısı bu depoda hiç çalışmadı; iş akışını Selin başlatır (0 $).
+// Pelin kuyruğa iş yazınca hemen (SelinDepo.bulutTetik, iç bağlantı) + Selin'in her çalışmasında yedek kontrol: kuyrukta iş varsa ve
+// son başlatmadan 4 dk geçtiyse yeniden başlatır. Kuyruk KV "ffmpeg:isler"; Selin–Merdan akışıyla ilgisi yoktur.
+export async function bulutTetikle(env, simdi, { hemen = false } = {}) {
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return { ok: false, neden: "GitHub anahtarı yok" };
+  const isler = (await env.KAYIT.get("ffmpeg:isler", "json").catch(() => null)) || [];
+  if (!isler.length) return { ok: false, neden: "bekleyen iş yok" };
+  const son = Number(await env.KAYIT.get("ffmpeg:tetik").catch(() => 0)) || 0;
+  if (simdi - son < (hemen ? 20 : 240)) return { ok: false, neden: "az önce başlatıldı" };
+  await gh(env, "/actions/workflows/video-yazi.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }) });
+  await env.KAYIT.put("ffmpeg:tetik", String(simdi), { expirationTtl: 86400 });
+  return { ok: true, is: isler.length };
 }
