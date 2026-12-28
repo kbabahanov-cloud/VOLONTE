@@ -17,6 +17,7 @@ import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR } from "./yeni-
 import { kitapKesin, derslerOku } from "./kitap.js";
 import { kanalLint, dugmeDenetimi, modelYazisi, yaziOzeti, paylasimZamani, bugunNormal, geceModu, istGun, istSaat, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
 import { butceDurumu, bakiyeHatasi, bakiyeKaydi } from "./butce.js";
+import { siteKaydi, siteSorunlari, siteYaziOzeti } from "./site-yazi.js";
 import { durdurulduMu } from "./durdurma.js";
 import { claudeVar, claudeIstemci, claudeTur } from "./ai-istemci.js";
 import { harcamaEkle, maliyetUsd, UYARI_ORANI } from "./harcama.js";
@@ -60,6 +61,7 @@ export async function venomIsKapisiYeni(env, g = {}, simdi = Math.floor(Date.now
   if (k.karar === "patron") sorunlar = ["Patron'un kararı gerekir (kural 109)"];
   else if (k.karar === "rutin") sorunlar = [];
   else if (bot === "kemal" && k.is === "kanal_paylasimi") sorunlar = await kanalDenetimi(env, g, kod, simdi);
+  else if (bot === "selin" && k.is === "site_yeni_model") sorunlar = await siteDenetimi(env, g, kod);
   else sorunlar = [`Venom bu işi henüz denetleyemiyor (${k.is}) — denetimi yazılana kadar yapılmaz`];
   if (sorunlar.length) {
     await defterKural(env, "venom", `${bot} — ${kod ? `${kod} ` : ""}${k.is} DURDURULDU: ${sorunlar[0]}`, { kod, neden: "kurala uymuyor", kapi: k });
@@ -69,7 +71,8 @@ export async function venomIsKapisiYeni(env, g = {}, simdi = Math.floor(Date.now
   if (k.karar === "venom") {
     const onaylar = (await yvOku(env, "yv:onaylar", [])) || [];
     await yvYaz(env, "yv:onaylar", [...onaylar, { bot, is: k.is, kod, zaman: simdi }].slice(-200));
-    await defterKural(env, "venom", `${kod} kanal paylaşımı kapıdan geçti (Kemal → ${KANAL_ADRESI})`, { kod, neden: "Kamil onayladı; yazı, düğmeler, kaynak, saat, sıra kurala uyuyor", kapi: k });
+    if (k.is === "site_yeni_model") await defterKural(env, "venom", `${kod} ${g.duzeltme ? "site yazısı düzeltmesi" : "siteye giriş"} kapıdan geçti (Selin → site)`, { kod, neden: "Kamil onayladı, kanala çıktı; site yazısı alt yazının aynısı", kapi: k });
+    else await defterKural(env, "venom", `${kod} kanal paylaşımı kapıdan geçti (Kemal → ${KANAL_ADRESI})`, { kod, neden: "Kamil onayladı; yazı, düğmeler, kaynak, saat, sıra kurala uyuyor", kapi: k });
   }
   return { izin: true, kitap: k.surum, neden: "kurala uyuyor", sorunlar: [] };
 }
@@ -101,6 +104,25 @@ async function kanalDenetimi(env, g, kod, simdi) {
   const son = Math.max(0, ...paylasimlar.map((p) => p.zaman), ...onaylar.filter((o) => o.is === "kanal_paylasimi" && o.kod !== kod).map((o) => o.zaman));
   const z = paylasimZamani({ simdi, bugun: bugunNormal(paylasimlar, simdi), sonPaylasim: son, hedef: (kanal && kanal.hedef) || GUNLUK_HEDEF, gece });
   if (!z.izin) s.push(`${z.neden} (kural 116)`);
+  return s;
+}
+
+// Site girişi denetimi (kural 109, 118, 119). Selin'in SÖYLEDİĞİNE değil, ortak depodaki KAYDA bakar: model gruptan geldi mi,
+// Kamil onayladı mı, kanala çıktı mı; site yazısını kayıttaki alt yazıdan KENDİSİ çıkarır ve Selin'in gönderdiğiyle karşılaştırır
+// (aynı yazı; Telegram'a özel kısım, kumaş, fiyat, abartı, başka marka yok). g.duzeltme: kanalda sonradan düzeltilmiş yazı.
+async function siteDenetimi(env, g, kod) {
+  if (!/^\d{3,6}$/.test(kod || "")) return ["model kodu yok (kural 114)"];
+  const m = await yvOku(env, `yk:m:${kod}`, null), idx = (await yvOku(env, "yk:modeller", {})) || {};
+  if (!m || !(m.medya || []).length || !idx[kod]) return ["model kaydı yok — fotoğraf grubundan gelmemiş (kural 114)"];
+  const s = [];
+  if (!idx[kod].son) s.push("model kanala çıkmamış — siteye kanaldan sonra girer (kural 119)");
+  const kart = ((await yvOku(env, "yv:kartlar", {})) || {})[kod];
+  if (!kart || kart.durum !== "onay" || kart.ozet !== yaziOzeti(m.yazi || "")) s.push("Kamil bu modelin yazısını onaylamadı — onaysız model siteye girmez (kural 109)");
+  if (g.duzeltme && !String(m.kanalYazi || "").trim()) s.push("kanalda düzeltilmiş yazı kayıtta yok (kural 119)");
+  const kayit = siteKaydi(m, { yazi: g.duzeltme ? m.kanalYazi || m.yazi : m.yazi });
+  s.push(...siteSorunlari(kayit).map((x) => `${x} (kural 117, 119)`));
+  if (kayit && String(g.ozet || "") !== siteYaziOzeti(kayit)) s.push("site yazısı kayıttaki alt yazıdan çıkan yazıyla aynı değil (kural 119)");
+  if (!(Number(g.foto) + Number(g.video) >= 1)) s.push("sitede gösterilecek fotoğraf ya da video yok (kural 119)");
   return s;
 }
 

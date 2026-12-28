@@ -202,6 +202,16 @@ export function kanalLint(metin, { kod = null, siparisSatiri = SIPARIS_SATIRI_VA
   return { ok: sorunlar.length === 0, sorunlar };
 }
 
+// Serbest metin yasakları (kural 102, 117): site yazısı ve kanalda sonradan düzeltilen yazı için — abartı, başka marka, fiyat, kumaş.
+export function metinYasaklari(metin) {
+  const s = String(metin || ""), sorunlar = [];
+  for (const k of ABARTI) { const m = k.exec(s); if (m) { sorunlar.push(`abartı sözü var ("${m[0]}")`); break; } }
+  for (const k of BASKA_MARKA) { const m = k.exec(s); if (m) { sorunlar.push(`başka marka / eski kanal adı var ("${m[0]}")`); break; } }
+  if (FIYAT.some((k) => k.test(s))) sorunlar.push("fiyat var");
+  for (const k of KUMAS) { const m = k.exec(s); if (m) { sorunlar.push(`kumaş / malzeme adı var ("${m[0]}")`); break; } }
+  return sorunlar;
+}
+
 // ---------- Sıra ve saat (kural 116) ----------
 const SAAT_FARKI = 3 * 3600; // İstanbul
 export const istGun = (t) => new Date((t + SAAT_FARKI) * 1000).toISOString().slice(0, 10);

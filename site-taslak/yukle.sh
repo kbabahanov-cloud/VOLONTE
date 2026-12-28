@@ -2,18 +2,21 @@
 # Siteyi Cloudflare'e yükler.
 #   bash site-taslak/yukle.sh canli   → CANLI SİTE  https://www.volonte.workers.dev  (D · Sinema; veri Selin'in iç bağlantısıyla)
 #   bash site-taslak/yukle.sh taslak  → taslaklar   https://volonte-taslak.volonte.workers.dev
+# YENİ DÜZEN (28 Aralık 2026, Patron — kural 118, 119): canlı site eski modelleri GÖSTERMEZ; sadece Selin'in site deposundaki
+#   (SITE) onaylı yeni modelleri gösterir. Eski hale dönmek: SITE_DUZEN=eski bash site-taslak/yukle.sh canli
 set -euo pipefail
 cd "$(dirname "$0")"
 MOD=${1:-taslak}
 python3 derle.py
 ../telegram-bot/node_modules/.bin/esbuild worker.js --bundle --format=esm --platform=browser --target=es2022 --external:cloudflare:workers --outfile=dist/worker.bundle.js --log-level=warning
 HESAP=9b7e7d56c7c591fb6c69d2e372b04e27
+SITE_KV=497195cb9296440dadfee039f2d12c9d # "volonte-site": sadece herkese açık site verisi (yeni modellerin yazısı, fotoğrafı, videosu)
 if [ "$MOD" = "canli" ]; then
   AD=www
-  EK=',{"type":"plain_text","name":"CANLI","text":"1"},{"type":"plain_text","name":"YONLENDIR","text":"'"${YONLENDIR:-1}"'"},{"type":"service","name":"SELIN_DEPO","service":"volonte-selin","entrypoint":"SelinDepo"}'
+  EK=',{"type":"plain_text","name":"CANLI","text":"1"},{"type":"plain_text","name":"YONLENDIR","text":"'"${YONLENDIR:-1}"'"},{"type":"service","name":"SELIN_DEPO","service":"volonte-selin","entrypoint":"SelinDepo"},{"type":"kv_namespace","name":"SITE","namespace_id":"'"$SITE_KV"'"},{"type":"plain_text","name":"SITE_DUZEN","text":"'"${SITE_DUZEN:-yeni}"'"}'
 else
   AD=volonte-taslak
-  EK=''
+  EK=',{"type":"plain_text","name":"SITE_DUZEN","text":"eski"}' # taslak sayfalarına bu yüklemede dokunulmaz (eski haliyle derlenir)
 fi
 API=https://api.cloudflare.com/client/v4/accounts/$HESAP/workers/scripts/$AD
 ILK=$(curl -sS "$API/settings" | python3 -c 'import sys,json;print("evet" if not json.load(sys.stdin).get("success") else "hayir")')

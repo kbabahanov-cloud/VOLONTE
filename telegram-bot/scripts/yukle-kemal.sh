@@ -5,6 +5,8 @@
 #  • Dış adres AÇILMAZ: Kemal Telegram'ı dakikada bir kendisi yoklar.
 #  • Venom bağlantısı VARDIR (kural 109): her kanal paylaşımı Venom'un kapısına sorulur; Venom cevap vermezse paylaşım yapılmaz.
 #    Başka hiçbir bota (Selin, Sami, Pelin) bağlantı yoktur.
+#  • Site deposu (SITE) BAĞLIDIR (28 Aralık gece, kural 119): Selin'in site adımı Kemal'in turunda koşar — gruptaki fotoğrafı
+#    Telegram'dan sadece gruba üye botun anahtarı indirebilir. Depoda sadece herkese açık site verisi durur.
 #  • Kitap ortak kayıtta güncel değilse Kemal işe başlamaz: önce `python3 araclar/kitap-yukle.py`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,6 +19,7 @@ node --test test-dist.mjs >/dev/null 2>&1 || { rm -f test-dist.mjs; echo "PAKET 
 rm -f test-dist.mjs
 HESAP=9b7e7d56c7c591fb6c69d2e372b04e27
 KV=cd4cd47b965142c6859bf702510166bb
+SITE_KV=497195cb9296440dadfee039f2d12c9d # "volonte-site"
 API=https://api.cloudflare.com/client/v4/accounts/$HESAP/workers/scripts/volonte-asistan
 # Kitap ortak kayıtta bu paketteki baskıyla aynı mı? Değilse yükleme durur (bot kitapsız işe başlamazdı; sebebi baştan söylenir).
 python3 - "$(curl -sS "https://api.cloudflare.com/client/v4/accounts/$HESAP/storage/kv/namespaces/$KV/values/kitap:surum")" <<'PY' || { echo "KİTAP ORTAK KAYITTA GÜNCEL DEĞİL — önce: python3 araclar/kitap-yukle.py"; exit 1; }
@@ -37,6 +40,7 @@ cat > "$META" <<JSON
 {"main_module":"worker.js","compatibility_date":"2026-10-01","keep_bindings":["secret_text"],
  "placement":{"region":"aws:us-east-1"}, $GOC
  "bindings":[{"type":"kv_namespace","name":"KAYIT","namespace_id":"$KV"},
+             {"type":"kv_namespace","name":"SITE","namespace_id":"$SITE_KV"},
              {"type":"durable_object_namespace","name":"KATALOG","class_name":"KatalogDO"},
              {"type":"durable_object_namespace","name":"STOK","class_name":"StokDO"},
              {"type":"service","name":"VENOM","service":"volonte-venom","entrypoint":"VenomKapi"},
@@ -64,6 +68,7 @@ if (b.get("BOT_KULLANICI") or {}).get("text") != "VolonteRoseKemalBot": sorun.ap
 if "BOT_TOKEN" not in b: sorun.append("bot anahtarı yok")
 v = b.get("VENOM") or {}
 if not (v.get("type") == "service" and v.get("service") == "volonte-venom" and v.get("entrypoint") == "VenomKapi"): sorun.append("Venom kapısı bağlı değil")
+if (b.get("SITE") or {}).get("namespace_id") != "497195cb9296440dadfee039f2d12c9d": sorun.append("site deposu bağlı değil")
 yasak = [n for n, x in b.items() if (x["type"] == "service" and n != "VENOM") or n.endswith("_IDS") or n.endswith("_ID") or n.endswith("_SORUMLU")]
 if yasak: sorun.append("eski bağlantı duruyor: " + ", ".join(sorted(yasak)))
 if sorun: sys.exit("DOĞRULAMA TUTMADI: " + "; ".join(sorun))

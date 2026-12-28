@@ -1,0 +1,105 @@
+// SELİN — YENİ DÜZEN: site adımı (Patron, 28 Aralık 2026 gece — kitap kural 118, 119). Yapay zekâ YOK (0 $).
+//  • Kamil'in onayladığı model kanala çıkınca Selin onu siteye koyar. Yazı = Kemal'in yazdığı ve onaylanan alt yazı, AYNEN
+//    (site-yazi.js sadece ayırır: cümleler açıklamaya, beden beden yerine; kod ve renk kayıttan kendi yerlerine).
+//    Telegram'a özel kısımlar (düğmeler, kanal linki, etiketler) site yazısına girmez.
+//  • Her site girişi ve her yazı düzeltmesi Venom'un kapısından geçer (kural 109): Venom kaydı kendisi okur, aynı yazıyı kendisi çıkarıp karşılaştırır.
+//  • Kanalda bir paylaşımın yazısı sonradan düzeltilirse sitedeki yazı da düzelir (fotoğraflara dokunulmaz).
+//  • Site kaydı ayrı ve HERKESE AÇIK bir depodur (env.SITE): içinde sadece model kodu, beden, renk, yazı, fotoğraf ve video vardır
+//    (kişi, fiyat, Telegram bilgisi yok). Asıl liste ortak depoda (anında tutarlı) durur; site deposuna her değişiklikte tam liste yazılır.
+//  • Bu adım Kemal'in turunda koşar: gruptaki fotoğrafı Telegram'dan sadece o gruba üye botun anahtarı indirebilir. İşin sahibi
+//    Selin'dir: kapı, defter ve bütçe "selin" adına tutulur. Selin kimseye mesaj yazmaz, hiçbir şeyi silmez, SOLD OUT yapmaz.
+import { venomKapisi, defterKural, venomaBildir } from "./yeni-duzen.js";
+import { siteKaydi, siteSorunlari, siteYaziOzeti } from "./site-yazi.js";
+
+export const SITE_LISTE = "ys:liste"; // ortak depoda asıl liste: [{ kod, bedenler, renkler, aciklama, fotolar, videolar, eklenme }]
+const TUR_MODEL = 1, DENEME = 3, MEDYA_EN_FAZLA = 10;
+export const SITE_FOTO_EN_FAZLA = 10 * 1024 * 1024, SITE_VIDEO_EN_FAZLA = 20 * 1024 * 1024; // Telegram bot dosya sınırı 20 MB
+const iso = (t) => new Date(t * 1000).toISOString();
+const kisa = (x) => String(x || "").slice(0, 120);
+
+async function yayinla(c, a, liste) {
+  liste.sort((x, y) => String(y.eklenme || "").localeCompare(String(x.eklenme || "")) || String(x.kod).localeCompare(String(y.kod)));
+  await a.ykYaz(c.env, SITE_LISTE, liste);
+  await c.env.SITE.put("liste", JSON.stringify(liste));
+}
+
+// Bir modeli siteye koyar: kapı → fotoğraf / video indir → site deposuna yaz → liste. Yarıda kalırsa sonraki tur baştan yapar (aynı adlar).
+async function siteyeKoy(c, a, idx, kod) {
+  const env = c.env, m = await a.ykOku(env, `yk:m:${kod}`, null);
+  const dur = async (neden) => {
+    idx[kod].sth = c.simdi; idx[kod].stn = (idx[kod].stn || 0) + 1; c.idxDegisti = true; c.siteHata = `${kod}: ${neden}`;
+    if (idx[kod].stn === DENEME) await venomaBildir(env, "selin", { anahtar: `site:${kod}:${neden}`.slice(0, 100), kod, konu: `Selin: ${kod} siteye konamadı — ${neden}`.slice(0, 200) });
+  };
+  if (!m || !(m.medya || []).length) return dur("model kaydı ya da medyası yok");
+  const kaynak = m.kanalYazi || m.yazi, taslak = siteKaydi(m, { yazi: kaynak }), sorunlar = siteSorunlari(taslak);
+  if (sorunlar.length) return dur(`site yazısı kurala uymuyor: ${sorunlar[0]}`);
+  const medya = m.medya.slice(0, MEDYA_EN_FAZLA), nFoto = medya.filter((x) => x[0] === "f").length;
+  // Venom kayda bakar: bu turda kanala çıkan modelin "kanala çıktı" işareti kapıya sormadan ÖNCE ortak depoya yazılır.
+  if (c.idxDegisti) { await a.ykYaz(env, "yk:modeller", idx); c.idxDegisti = false; }
+  const kapi = await venomKapisi(env, "selin", "site_yeni_model", { kod, ozet: siteYaziOzeti(taslak), duzeltme: Boolean(m.kanalYazi), foto: nFoto, video: medya.length - nFoto }, c.simdi);
+  if (!kapi.izin) { idx[kod].sth = c.simdi; if (kapi.sebep === "venom_red") idx[kod].stn = DENEME; c.idxDegisti = true; c.siteBekleme = kapi.neden; return; }
+  const damga = m.son || idx[kod].son, fotolar = [], videolar = [];
+  let buyuk = 0, n = 0;
+  for (const x of medya) {
+    n++;
+    if (x[0] === "f") {
+      const r = await a.indir(c, x[1], SITE_FOTO_EN_FAZLA);
+      if (r.hata) return dur(kisa(r.hata));
+      await env.SITE.put(`f/${kod}/${damga}-${n}.jpg`, r.bayt);
+      fotolar.push(`yeni/${kod}/${damga}-${n}.jpg`);
+    } else {
+      const r = await a.indir(c, x[1], SITE_VIDEO_EN_FAZLA);
+      if (r.hata) { buyuk++; continue; } // 20 MB'tan büyük ya da inmedi: video siteye girmez, fotoğraflar girer
+      await env.SITE.put(`f/${kod}/${damga}-v${n}.mp4`, r.bayt);
+      videolar.push(`yeni/${kod}/${damga}-v${n}.mp4`);
+    }
+  }
+  if (!fotolar.length) { // sadece video gelmiş: sitede kapak fotoğrafı olarak videonun küçük görüntüsü kullanılır
+    const k = medya.find((x) => x[0] === "v" && x[2] && x[2].o), r = k ? await a.indir(c, k[2].o, SITE_FOTO_EN_FAZLA) : { hata: "videonun kapak görüntüsü yok" };
+    if (r.hata) return dur(`sitede gösterilecek fotoğraf yok (${kisa(r.hata)})`);
+    await env.SITE.put(`f/${kod}/${damga}-k.jpg`, r.bayt);
+    fotolar.push(`yeni/${kod}/${damga}-k.jpg`);
+  }
+  const kayit = { ...taslak, fotolar, videolar, eklenme: iso(damga) };
+  const liste = ((await a.ykOku(env, SITE_LISTE, [])) || []).filter((x) => String(x.kod) !== String(kod));
+  await yayinla(c, a, [...liste, kayit]);
+  idx[kod].st = c.simdi; delete idx[kod].sth; delete idx[kod].stn;
+  if ((m.kanalMesaj || []).length) idx[kod].km = m.kanalMesaj[0];
+  await a.ykYaz(env, "yk:modeller", idx); c.idxDegisti = false; // hemen yazılır: tur yarıda kalsa da aynı model ikinci kez indirilmez
+  await defterKural(env, "selin", `${kod} siteye girdi (${fotolar.length} fotoğraf${videolar.length ? `, ${videolar.length} video` : ""}${buyuk ? `; ${buyuk} video siteye alınamadı (20 MB'tan büyük ya da inmedi)` : ""})`, { kod, neden: "Kamil onayladı, kanala çıktı; site yazısı onaylanan alt yazının aynısı", kapi });
+}
+
+// Kanalda düzeltilen yazılar (Kemal not eder: yk:durum.duzeltme[kod] = { yazi, zaman }). Sitedeki yazı düzelir; fotoğraflar aynı kalır.
+async function duzeltmeAdimi(c, a, idx) {
+  const env = c.env, bekleyen = c.d.duzeltme || {};
+  for (const kod of Object.keys(bekleyen).slice(0, 5)) {
+    const birak = () => { delete bekleyen[kod]; c.degisti = true; };
+    const yeni = String(bekleyen[kod].yazi || "").trim(), m = await a.ykOku(env, `yk:m:${kod}`, null);
+    if (!m || !idx[kod] || !yeni || yeni === String(m.kanalYazi || m.yazi || "").trim()) { birak(); continue; }
+    const taslak = siteKaydi(m, { yazi: yeni }), sorunlar = siteSorunlari(taslak);
+    if (sorunlar.length) { // kurala uymayan düzeltme siteye alınmaz: sitede onaylanan yazı kalır, Venom'a bildirilir
+      c.siteHata = `${kod}: kanaldaki düzeltme siteye alınmadı — ${sorunlar[0]}`;
+      await venomaBildir(env, "selin", { anahtar: `duzeltme:${kod}:${bekleyen[kod].zaman}`, kod, konu: `Selin: ${kod} kanaldaki yazı düzeltmesi siteye alınmadı — ${sorunlar[0]}`.slice(0, 200), ayrinti: "Sitede onaylanan yazı duruyor." });
+      birak(); continue;
+    }
+    m.kanalYazi = yeni; m.kanalYaziZaman = bekleyen[kod].zaman || c.simdi;
+    await a.ykYaz(env, `yk:m:${kod}`, m);
+    if (!idx[kod].st) { birak(); continue; } // henüz sitede değil: siteye girerken düzeltilmiş yazıyla girer
+    const kapi = await venomKapisi(env, "selin", "site_yeni_model", { kod, ozet: siteYaziOzeti(taslak), duzeltme: true, foto: 1, video: 0 }, c.simdi);
+    if (!kapi.izin) { if (kapi.sebep === "venom_red") birak(); else c.siteBekleme = kapi.neden; continue; } // Venom'a ulaşılamadıysa sonraki tur yeniden denenir
+    const liste = (await a.ykOku(env, SITE_LISTE, [])) || [], i = liste.findIndex((x) => String(x.kod) === String(kod));
+    if (i >= 0) { liste[i] = { ...liste[i], bedenler: taslak.bedenler, renkler: taslak.renkler, aciklama: taslak.aciklama }; await yayinla(c, a, liste); }
+    birak();
+    await defterKural(env, "selin", `${kod} site yazısı düzeltildi (kanaldaki düzeltmeye göre)`, { kod, neden: "kanalda yazı düzeltildi; sitede de aynı yazı durur", kapi });
+  }
+}
+
+// a: Kemal'in araçları { ykOku, ykYaz, idxAl, indir(c, dosyaKimliği, enFazlaBayt) → { bayt } | { hata } }
+export async function selinAdimi(c, a) {
+  if (!c.env.SITE || typeof c.env.SITE.put !== "function") return; // site deposu bağlı değil: iş yok
+  const idx = await a.idxAl(c);
+  await duzeltmeAdimi(c, a, idx);
+  const bekler = (k) => idx[k].sth && c.simdi - idx[k].sth < ((idx[k].stn || 0) >= DENEME ? 3600 : 120);
+  const sira = Object.keys(idx).filter((k) => idx[k].son && !idx[k].st && !bekler(k)).sort((x, y) => idx[x].son - idx[y].son || x.localeCompare(y));
+  for (const kod of sira.slice(0, TUR_MODEL)) await siteyeKoy(c, a, idx, kod);
+}

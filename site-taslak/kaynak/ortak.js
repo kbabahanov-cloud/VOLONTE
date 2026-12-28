@@ -5,8 +5,8 @@
   "use strict";
   const AYAR = {
     siparisNo: "905362390091", // 🛒 Order (Kemal'deki ile aynı)
-    bilgiNo: "905363448488", // 📞 Info
-    telegram: "https://t.me/Volonteroseoffical",
+    bilgiNo: "905362390091", // soru da sipariş hattına gelir (28 Aralık 2026, Patron — kural 119: sitede tek hat + yeni kanal)
+    telegram: "https://t.me/volonte_official",
     adres: "Mimar Kemalettin Mah. Koca Ragıppaşa Cad. No: 20 İç Kapı No: 501, Fatih / İstanbul, Türkiye",
     video: "https://volonte-selin.volonte.workers.dev",
     yildizlar: false, // "Stars in VOLONTE": ilk ünlü işbirliğinde true yapılır
@@ -38,7 +38,7 @@
       lookText: "Each collection, told like a film.", film: ["Live your life.", "Made in Istanbul.", "Every drape, by hand.", "For the woman who leads.", "Quality is our foundation.", "Elegance, every day."],
       privacyBar: "We count visits anonymously — only the country and which models are viewed. No cookies, no personal data.", ok: "OK",
       privacyText: "VOLONTE does not collect personal data on this site. We do not use cookies or advertising trackers. To improve the collection we only count, anonymously: the number of visits per country (from the network, not your exact location) and how often each model is viewed. Your wishlist and language choice stay on your own device. When you contact us on WhatsApp, WhatsApp's own privacy policy applies.",
-      starsText: "Our first collaborations are coming.", address: "Showroom", draft: "DRAFT",
+      starsText: "Our first collaborations are coming.", address: "Showroom", draft: "DRAFT", colour: "Colour", channel: "Telegram channel",
     },
     fr: {
       home: "Accueil", new: "Nouvelle Collection", lookbook: "Lookbook", story: "L'histoire du créateur", sizes: "Guide des tailles", wishlist: "Ma liste", privacy: "Confidentialité", stars: "Stars in VOLONTE",
@@ -60,7 +60,7 @@
       lookText: "Chaque collection, racontée comme un film.", film: ["Live your life.", "Fabriqué à Istanbul.", "Chaque drapé, à la main.", "Pour la femme qui avance.", "La qualité est notre fondation.", "L'élégance, chaque jour."],
       privacyBar: "Nous comptons les visites de façon anonyme — seulement le pays et les modèles consultés. Pas de cookies, pas de données personnelles.", ok: "OK",
       privacyText: "VOLONTE ne collecte aucune donnée personnelle sur ce site. Nous n'utilisons ni cookies ni traceurs publicitaires. Pour améliorer la collection, nous comptons seulement, de façon anonyme : le nombre de visites par pays (d'après le réseau, pas votre position exacte) et la fréquence de consultation de chaque modèle. Votre liste et votre langue restent sur votre appareil. Lorsque vous nous écrivez sur WhatsApp, la politique de confidentialité de WhatsApp s'applique.",
-      starsText: "Nos premières collaborations arrivent.", address: "Showroom", draft: "BROUILLON",
+      starsText: "Nos premières collaborations arrivent.", address: "Showroom", draft: "BROUILLON", colour: "Couleur", channel: "Chaîne Telegram",
     },
     tr: {
       home: "Ana Sayfa", new: "Yeni Koleksiyon", lookbook: "Lookbook", story: "Tasarımcının Hikâyesi", sizes: "Beden Rehberi", wishlist: "İstek Listesi", privacy: "Gizlilik", stars: "Stars in VOLONTE",
@@ -82,7 +82,7 @@
       lookText: "Her koleksiyon, bir film gibi.", film: ["Live your life.", "İstanbul'da üretildi.", "Her drape, el emeği.", "Öne çıkan kadın için.", "Kalite bizim temelimiz.", "Her gün zarafet."],
       privacyBar: "Ziyaretleri anonim sayıyoruz — sadece ülke ve bakılan modeller. Çerez yok, kişisel veri yok.", ok: "Tamam",
       privacyText: "VOLONTE bu sitede kişisel veri toplamaz. Çerez ya da reklam takipçisi kullanmayız. Koleksiyonu geliştirmek için sadece anonim olarak sayarız: ülke başına ziyaret sayısı (ağdan, tam konumunuz değil) ve her modele kaç kez bakıldığı. İstek listeniz ve dil seçiminiz sadece kendi cihazınızda kalır. Bize WhatsApp'tan yazdığınızda WhatsApp'ın kendi gizlilik politikası geçerlidir.",
-      starsText: "İlk işbirliklerimiz geliyor.", address: "Showroom", draft: "TASLAK",
+      starsText: "İlk işbirliklerimiz geliyor.", address: "Showroom", draft: "TASLAK", colour: "Renk", channel: "Telegram kanalı",
     },
   };
 
@@ -123,6 +123,14 @@
   const foto = (u, i = 0) => { const l = u.temiz && u.temiz.length ? u.temiz : u.fotolar; return l[Math.min(i, l.length - 1)]; };
   const modelBul = (kod) => MODELLER.find((u) => String(u.kod) === String(kod));
   const aciklama = (u) => (u.aciklama && (u.aciklama[dil] || u.aciklama.en)) || "";
+  // Yeni düzen (28 Aralık 2026 — kural 119): modelin adı yoktur; kod, renk ve beden kendi yerlerinde gösterilir. Yazı Kemal'in onaylanan alt yazısıdır.
+  const basHarf = (y, d) => (y ? y.charAt(0).toLocaleUpperCase(d) + y.slice(1) : "");
+  const renkYazi = (u) => (u.renkler || []).map((r) => (r && r[dil] ? basHarf(r[dil], dil) : basHarf((r && r.en) || "", "en"))).filter(Boolean).join(" · ");
+  const ad = (u) => u.baslik || renkYazi(u);
+  const bedenYazi = (u) => { if (u.d) return `${t("sizesLbl")} ${u.bedenler}`; const g = gruplar(u.bedenler); return g.g.length ? g.g.map((x) => `${x.ad} ${x.aralik}`).join(" / ") : g.duz; };
+  // Yeni model yokken (Patron, 28 Aralık 2026 — kural 118): iki dilde tek yazı + iletişim
+  const yakinda = () => `<section class="bolum yakinda-bolum"><p class="baslik-ust">VOLONTE · Istanbul</p><h1 class="baslik">New collection coming soon</h1><p class="yakinda-fr">Nouvelle collection bientôt</p><div class="cizgi"></div>
+    <p class="yakinda-dugmeler"><a class="dugme dolu" target="_blank" rel="noopener" href="${esc(wa(AYAR.siparisNo, t("waHello")))}">${IKON.wa} ${esc(t("order"))}</a><a class="dugme" target="_blank" rel="noopener" href="${AYAR.telegram}">${esc(t("channel"))}</a></p></section>`;
   const katAdi = (k) => t(`cat_${k}`) || k;
   function gruplar(bedenler) {
     const s = (String(bedenler || "").match(/\d{2}/g) || []).map(Number);
@@ -134,6 +142,7 @@
   function videoAdresi(v) {
     const yeni = String(v).match(/^selin\/(\d{3,6})\/(\d+)$/);
     if (yeni) return `${AYAR.video}/v2/${yeni[1]}/${yeni[2]}`;
+    if (/^yeni\/\d{3,6}\/[\w-]+\.mp4$/.test(String(v))) return `/${v}`; // yeni düzen: video sitenin kendi deposundan
     const id = String(v).split("/").pop();
     return /^\d+$/.test(id) ? `${AYAR.video}/v/${id}` : "";
   }
@@ -214,9 +223,9 @@
     kap.classList.add(`vitrin-${tur}`);
     kap.innerHTML = slaytlar.map((s, i) => `
       <a class="slayt${i === 0 ? " gorunur" : ""}" href="#model/${esc(s.u.kod)}" data-i="${i}">
-        <img ${i ? "data-" : ""}src="${esc(img(s.foto, w))}" alt="${esc(s.u.baslik)}" ${i ? "" : 'fetchpriority="high"'} decoding="async">
+        <img ${i ? "data-" : ""}src="${esc(img(s.foto, w))}" alt="${esc(s.u.baslik || s.u.kod)}" ${i ? "" : 'fetchpriority="high"'} decoding="async">
         ${s.video ? videoEtiketi(s.u, s.video, "slayt-video") : ""}
-        <span class="slayt-yazi"><span class="slayt-kod">${esc(s.u.kod)}${s.u.yeni ? ` · ${esc(t("newBadge"))}` : ""}</span><span class="slayt-ad">${esc(s.u.baslik)}</span></span>
+        <span class="slayt-yazi"><span class="slayt-kod">${esc(s.u.kod)}${s.u.yeni ? ` · ${esc(t("newBadge"))}` : ""}</span><span class="slayt-ad">${esc(ad(s.u))}</span></span>
       </a>`).join("") + `<div class="noktalar">${slaytlar.map((_, i) => `<i class="${i === 0 ? "aktif" : ""}"></i>`).join("")}</div>`;
     $$(".slayt-video", kap).forEach(videoKuyrugu);
     // Fotoğraflar sırayla: ilki önce, sonrakiler gösterilmeden bir adım önce iner (yavaş ağda hepsi aynı anda inmesin)
@@ -246,20 +255,20 @@
 
   // ---------- Kartlar ----------
   function kart(u, w = genislik(window.innerWidth >= 760 ? 300 : window.innerWidth / 2)) {
-    const g = gruplar(u.bedenler);
     return `<article class="kart">
       <button class="kalp" data-kalp="${esc(u.kod)}" aria-pressed="${istekte(u.kod)}" aria-label="${esc(t("wishlist"))}">${IKON.kalp}</button>
       <a href="#model/${esc(u.kod)}">
-        <div class="kart-foto"><img data-tembel="${esc(img(foto(u), w))}" alt="${esc(u.baslik)}" decoding="async" onload="this.classList.add('yuklendi')">${u.bitti ? '<span class="kart-yeni kart-bitti">SOLD OUT</span>' : u.yeni ? `<span class="kart-yeni">${esc(t("newBadge"))}</span>` : ""}</div>
+        <div class="kart-foto"><img data-tembel="${esc(img(foto(u), w))}" alt="${esc(u.baslik || u.kod)}" decoding="async" onload="this.classList.add('yuklendi')">${u.bitti ? '<span class="kart-yeni kart-bitti">SOLD OUT</span>' : u.yeni ? `<span class="kart-yeni">${esc(t("newBadge"))}</span>` : ""}</div>
         <div class="kart-alt"><span class="kart-kod">${esc(u.kod)}</span></div>
-        <h3 class="kart-ad">${esc(u.baslik)}</h3>
-        <p class="kart-beden">${esc(g.g.length ? g.g.map((x) => `${x.ad} ${x.aralik}`).join(" / ") : g.duz)}</p>
+        ${ad(u) ? `<h3 class="kart-ad">${esc(ad(u))}</h3>` : ""}
+        <p class="kart-beden">${esc(bedenYazi(u))}</p>
       </a></article>`;
   }
 
   // ---------- Sayfalar ----------
   const SAYFALAR = {
     home() {
+      if (!MODELLER.length) return yakinda();
       return `<section class="vitrin" id="vitrin" aria-label="${esc(t("new"))}"></section>
         <section class="bolum giris-metin"><p class="baslik-ust">VOLONTE · Istanbul</p><h2 class="baslik">${esc(t("quality"))}</h2><div class="cizgi"></div><p class="aciklama">${esc(t("qualityText"))}</p></section>
         <section class="bolum"><p class="baslik-ust">${esc(t("new"))}</p><h2 class="baslik">${esc(t("new"))}</h2><div class="cizgi"></div>
@@ -271,12 +280,14 @@
         </section>`;
     },
     new() {
+      if (!MODELLER.length) return yakinda();
       const kategoriler = [...new Set(MODELLER.map((u) => u.kategori).filter(Boolean))];
       return `<section class="bolum"><p class="baslik-ust">VOLONTE</p><h1 class="baslik">${esc(t("new"))}</h1><p class="aciklama">${esc(t("lead"))}</p><div class="cizgi"></div>
         <div class="filtre" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px">${["all", ...kategoriler].map((k, i) => `<button class="dil-k ${i ? "" : "aktif"}" data-kat="${esc(k)}" style="padding:9px 14px;border:1px solid var(--cizgi);font-size:11px;letter-spacing:.16em;text-transform:uppercase">${esc(k === "all" ? t("all") : katAdi(k))}</button>`).join("")}</div>
         <div class="izgara" id="izgara">${MODELLER.map((u) => kart(u)).join("")}</div></section>`;
     },
     lookbook() {
+      if (!MODELLER.length) return yakinda();
       const yeni = MODELLER.slice(0, 12);
       return `<section class="bolum"><p class="baslik-ust">${esc(t("lookbook"))}</p><h1 class="baslik">${esc(t("lookText"))}</h1><div class="cizgi"></div>
         <div class="koleksiyonlar">
@@ -286,10 +297,11 @@
         </div></section>`;
     },
     film() {
+      if (!MODELLER.length) return yakinda();
       const satirlar = t("film");
       const kareler = [];
       MODELLER.slice(0, 12).forEach((u, i) => { kareler.push({ u, f: foto(u), s: satirlar[i % satirlar.length] }); if (u.temiz && u.temiz[1] && i % 3 === 1) kareler.push({ u, f: u.temiz[1], s: "" }); });
-      return `<div class="film" id="film">${kareler.map((k) => `<a class="kare" href="#model/${esc(k.u.kod)}"><img data-src="${esc(img(k.f, genislik(window.innerWidth)))}" alt="${esc(k.u.baslik)}"><div class="kare-yazi">${k.s ? `<p>${esc(k.s)}</p>` : ""}<small>${esc(k.u.kod)} · ${esc(k.u.baslik)}</small></div></a>`).join("")}</div>
+      return `<div class="film" id="film">${kareler.map((k) => `<a class="kare" href="#model/${esc(k.u.kod)}"><img data-src="${esc(img(k.f, genislik(window.innerWidth)))}" alt="${esc(k.u.baslik || k.u.kod)}"><div class="kare-yazi">${k.s ? `<p>${esc(k.s)}</p>` : ""}<small>${esc([k.u.kod, ad(k.u)].filter(Boolean).join(" · "))}</small></div></a>`).join("")}</div>
         <button class="dugme dolu film-oynat" id="oynat">▶ ${esc(t("playFilm"))}</button>`;
     },
     story() {
@@ -309,7 +321,7 @@
     wishlist() {
       const l = istek.map(modelBul).filter(Boolean);
       return `<section class="bolum"><p class="baslik-ust">${esc(t("wishlist"))}</p><h1 class="baslik">${esc(t("wishlist"))}</h1><div class="cizgi"></div><p class="aciklama">${esc(t("wishText"))}</p>
-        <div id="liste" style="margin-top:22px">${l.length ? l.map((u) => `<div class="liste-satir"><a href="#model/${esc(u.kod)}"><img src="${esc(img(foto(u), 160))}" alt="" loading="lazy"></a><a href="#model/${esc(u.kod)}"><span class="kart-kod">${esc(u.kod)}</span><span class="kart-ad" style="display:block">${esc(u.baslik)}</span></a><button class="sil" data-kalp="${esc(u.kod)}" aria-label="×">×</button></div>`).join("") : `<p class="bos">${esc(t("wishEmpty"))}</p>`}</div>
+        <div id="liste" style="margin-top:22px">${l.length ? l.map((u) => `<div class="liste-satir"><a href="#model/${esc(u.kod)}"><img src="${esc(img(foto(u), 160))}" alt="" loading="lazy"></a><a href="#model/${esc(u.kod)}"><span class="kart-kod">${esc(u.kod)}</span><span class="kart-ad" style="display:block">${esc(ad(u))}</span></a><button class="sil" data-kalp="${esc(u.kod)}" aria-label="×">×</button></div>`).join("") : `<p class="bos">${esc(t("wishEmpty"))}</p>`}</div>
         ${l.length ? `<p style="margin-top:24px"><a class="dugme dolu" target="_blank" rel="noopener" href="${esc(wa(AYAR.siparisNo, t("waList").replace("{l}", l.map((u) => u.kod).join(", "))))}">${IKON.wa} ${esc(t("sendList"))} (${l.length})</a></p>` : ""}</section>`;
     },
     privacy() {
@@ -328,10 +340,13 @@
       const fts = u.fotolar.map((f, i) => ({ f, i }));
       const ogeler = [...fts.slice(0, 1), ...vids, ...fts.slice(1)];
       return `<section class="bolum model">
-        <div><div class="galeri" id="galeri">${ogeler.map((o) => (o.v ? `<div class="video-kutu">${o.v}</div>` : `<div><img src="${esc(img(o.f, w))}" alt="${esc(u.baslik)} ${o.i + 1}" ${o.i ? 'loading="lazy"' : ""} decoding="async" data-buyuk="${esc(img(o.f, 1600))}"><button class="buyut" data-zoom="${o.i}" aria-label="Zoom">${IKON.buyut}</button></div>`)).join("")}</div>
+        <div><div class="galeri" id="galeri">${ogeler.map((o) => (o.v ? `<div class="video-kutu">${o.v}</div>` : `<div><img src="${esc(img(o.f, w))}" alt="${esc(u.baslik || u.kod)} ${o.i + 1}" ${o.i ? 'loading="lazy"' : ""} decoding="async" data-buyuk="${esc(img(o.f, 1600))}"><button class="buyut" data-zoom="${o.i}" aria-label="Zoom">${IKON.buyut}</button></div>`)).join("")}</div>
           <div class="kucukler">${ogeler.map((o, k) => `<button data-git="${k}" class="${k ? "" : "aktif"}"${o.v ? ' aria-label="Video"' : ""}>${o.v ? '<span class="video-kucuk">▶</span>' : `<img src="${esc(img(o.f, 120))}" alt="" loading="lazy">`}</button>`).join("")}</div></div>
-        <div class="model-bilgi"><p class="kod-buyuk">${esc(u.kod)}${u.bitti ? " · SOLD OUT" : u.yeni ? ` · ${esc(t("newBadge"))}` : ""}</p><h1>${esc(u.baslik)}</h1><p>${esc(aciklama(u))}</p>
-          <div class="gruplar">${g.g.length ? g.g.map((x) => `<div class="grup"><b>${esc(x.ad)} · ${x.aralik}</b>${esc(t("series"))}</div>`).join("") : `<div class="grup"><b>${esc(t("sizesLbl"))}</b>${esc(g.duz)}</div>`}</div>
+        <div class="model-bilgi">${u.d
+          ? `<p class="kod-buyuk">VOLONTE ROSE${u.yeni ? ` · ${esc(t("newBadge"))}` : ""}</p><h1>N° ${esc(u.kod)}</h1>${aciklama(u) ? `<p class="model-yazi">${esc(aciklama(u))}</p>` : ""}
+          <div class="gruplar">${renkYazi(u) ? `<div class="grup"><b>${esc(t("colour"))}</b>${esc(renkYazi(u))}</div>` : ""}<div class="grup"><b>${esc(t("sizesLbl"))}</b>${esc(u.bedenler)}</div></div>`
+          : `<p class="kod-buyuk">${esc(u.kod)}${u.bitti ? " · SOLD OUT" : u.yeni ? ` · ${esc(t("newBadge"))}` : ""}</p><h1>${esc(u.baslik)}</h1><p>${esc(aciklama(u))}</p>
+          <div class="gruplar">${g.g.length ? g.g.map((x) => `<div class="grup"><b>${esc(x.ad)} · ${x.aralik}</b>${esc(t("series"))}</div>`).join("") : `<div class="grup"><b>${esc(t("sizesLbl"))}</b>${esc(g.duz)}</div>`}</div>`}
           <p class="not">${esc(t("soldBy"))} · <a href="#sizes" style="border-bottom:1px solid var(--cizgi)">${esc(t("sizes"))}</a></p>
           <div class="siparis">${u.bitti ? '<span class="dugme bitti-dugme" aria-disabled="true">SOLD OUT</span>' : `<a class="dugme dolu" target="_blank" rel="noopener" href="${esc(wa(AYAR.siparisNo, t("waOrder").replace("{k}", u.kod)))}">${IKON.wa} ${esc(t("order"))}</a>`}
             <a class="dugme" target="_blank" rel="noopener" href="${esc(wa(AYAR.bilgiNo, t("waInfo").replace("{k}", u.kod)))}">${esc(t("info"))}</a>
@@ -462,7 +477,7 @@
   function iskelet() {
     const menuLink = (k) => `<a href="#${k}">${esc(t(k))}</a>`;
     $("#site").innerHTML = `
-      <div class="isimler" aria-hidden="true"><span>VOLONTE</span><span>BLACK ROSE</span><span>VOLONTE</span><span>BLACK ROSE</span></div>
+      <div class="isimler" aria-hidden="true"><span>VOLONTE</span><span>ROSE</span><span>VOLONTE</span><span>ROSE</span></div>
       <header class="ust"><a class="logo" href="#home">VOLONTE</a>
         <nav class="menu">${[...MENU, ...(AYAR.yildizlar ? ["stars"] : [])].map(menuLink).join("")}</nav>
         <div class="dil">${["en", "fr", "tr"].map((d) => `<button data-dil="${d}" class="${d === dil ? "aktif" : ""}">${d.toUpperCase()}</button>`).join("")}</div>
@@ -473,7 +488,7 @@
       <footer class="alt"><div class="logo">VOLONTE</div><p class="slogan-kucuk">Live your life</p>
         <p><a class="dugme dolu" target="_blank" rel="noopener" href="${esc(wa(AYAR.siparisNo, t("waHello")))}">${IKON.wa} ${esc(t("order"))}</a></p>
         <div class="alt-linkler"><a target="_blank" rel="noopener" href="${esc(wa(AYAR.bilgiNo, t("waHello")))}">${esc(t("info"))}</a><a target="_blank" rel="noopener" href="${AYAR.telegram}">Telegram</a><a href="#sizes">${esc(t("sizes"))}</a><a href="#privacy">${esc(t("privacy"))}</a></div>
-        <p>${esc(t("address"))}: ${esc(AYAR.adres)}</p><p style="margin-top:8px">© ${new Date().getFullYear()} VOLONTE · VOLONTE & BLACK ROSE</p></footer>`;
+        <p>${esc(t("address"))}: ${esc(AYAR.adres)}</p><p style="margin-top:8px">© ${new Date().getFullYear()} VOLONTE ROSE</p></footer>`;
     $$("[data-dil]").forEach((b) => b.addEventListener("click", () => { dil = b.dataset.dil; sakla.koy("dil", dil); document.documentElement.lang = dil; iskelet(); sayfaGoster(); }));
     const cek = $(".cekmece");
     $(".hamburger").addEventListener("click", () => { cek.hidden = false; });

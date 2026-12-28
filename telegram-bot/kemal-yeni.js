@@ -19,6 +19,7 @@ import { kitapKesin } from "./kitap.js";
 import { butceDurumu, butceIzni, bakiyeHatasi, bakiyeKaydi } from "./butce.js";
 import { fotoOku } from "./kemal-goz.js";
 import { durdurulduMu } from "./durdurma.js";
+import { selinAdimi } from "./selin-yeni.js";
 
 export const BOT_KULLANICI = "VolonteRoseKemalBot";
 const TG_OKUMA = new Set(["getMe", "getUpdates", "getChat", "getChatMember", "getFile"]);
@@ -244,11 +245,20 @@ async function renkCevabi(c, z, metin, cevapId) {
 
 async function guncelleme(c, u) {
   if (u.my_chat_member) return uyelikDegisti(c, u.my_chat_member);
+  if (u.edited_channel_post) return kanalDuzeltmesi(c, u.edited_channel_post);
   const m = u.message || u.edited_message;
   if (!m || !m.chat) return;
   if (m.chat.type === "private") { if (u.message) await ozelMesaj(c, m); return; }
   if (c.k.grup && !c.k.grup.cikti && m.chat.id === c.k.grup.id) return grupMesaji(c, m, Boolean(u.edited_message));
   if (!c.k.grup && (m.chat.type === "group" || m.chat.type === "supergroup") && (await grupTani(c, m.chat))) await grupMesaji(c, m, Boolean(u.edited_message));
+}
+// Kanalda bir paylaşımın yazısı sonradan düzeltildi (kanal yöneticisi değiştirdi): Kemal sadece NOT EDER; sitedeki yazıyı Selin'in
+// adımı düzeltir (kural 119). Başka kanalın ya da tanımadığı bir paylaşımın düzeltmesi sayılmaz.
+async function kanalDuzeltmesi(c, p) {
+  if (!c.d.kanal || !p.chat || p.chat.id !== c.d.kanal.id || typeof p.caption !== "string") return;
+  const idx = await idxAl(c), kod = Object.keys(idx).find((k) => idx[k].son && idx[k].km === p.message_id);
+  if (!kod) return;
+  c.d.duzeltme = { ...(c.d.duzeltme || {}), [kod]: { yazi: p.caption.slice(0, 1024), zaman: c.simdi } }; c.degisti = true;
 }
 // "Gruba eklendi" haberi kaçtıysa (bot, Patron hesabı tanınmadan önce eklenmiş ya da haber Telegram'da beklerken silinmiş — ders 94):
 // grup bağlı değilken bir gruptan mesaj gelirse Telegram'a sorulur; o grubun SAHİBİ ya da YÖNETİCİSİ tanınan Patron hesabıysa grup bağlanır
@@ -309,22 +319,22 @@ async function modelKaydet(c, al) {
     ...(eski && (eski.son || ayni) ? { okuma: eski.okuma || null, yazi: eski.yazi || null, yaziZaman: eski.yaziZaman || 0, ...(eski.kalip ? { kalip: true } : {}), ...(eski.kanalMesaj ? { kanalMesaj: eski.kanalMesaj } : {}), ...(eski.dugme ? { dugme: eski.dugme } : {}) } : {}) };
   await ykYaz(c.env, `yk:m:${kod}`, model);
   // g: gruba SON geliş. Venom'un onay kartı bu andan eskiyse geçersizdir (model yeniden atıldı: yeni kart gider, eski onay / "paylaşma" sayılmaz).
-  idx[kod] = { geldi: model.geldi, g: c.simdi, son: model.son, ...(model.yazi && idx[kod] && idx[kod].y ? { y: idx[kod].y } : {}), ...(idx[kod] && idx[kod].sd ? { sd: 1 } : {}) }; c.idxDegisti = true;
+  idx[kod] = { geldi: model.geldi, g: c.simdi, son: model.son, ...(model.yazi && idx[kod] && idx[kod].y ? { y: idx[kod].y } : {}), ...(idx[kod] && idx[kod].sd ? { sd: 1 } : {}), ...(idx[kod] && idx[kod].st ? { st: idx[kod].st } : {}), ...(idx[kod] && idx[kod].km ? { km: idx[kod].km } : {}) }; c.idxDegisti = true;
   await defterKural(c.env, "kemal", `${kod} gruptan alındı: ${model.renkler.length ? model.renkler.join(", ") : "renk yazılmamış"} · ${model.bedenler} · ${model.medya.length} medya`, { kod, neden: `${al.kim.ad} gruba koduyla attı`, kapi: k });
   return true;
 }
 
 // ---------- alt yazı: fotoğraf BİR kez okunur (Opus), yazı kurulur, denetlenir; sonra Venom onay kartını Kamil'e götürür ----------
-async function fotoIndir(c, fid) {
+async function fotoIndir(c, fid, enFazla = FOTO_EN_FAZLA) {
   const f = await tg(c, "getFile", { file_id: fid });
   if (!f.ok || !f.result || !f.result.file_path) return { hata: `fotoğraf alınamadı: ${f.description || "yol yok"}` };
-  if (Number(f.result.file_size) > FOTO_EN_FAZLA) return { hata: "fotoğraf çok büyük" };
+  if (Number(f.result.file_size) > enFazla) return { hata: "fotoğraf çok büyük" };
   const anahtar = String(c.env.BOT_TOKEN || "").trim();
   try {
     const r = await fetch(`https://api.telegram.org/file/bot${anahtar}/${f.result.file_path}`);
     if (!r.ok) return { hata: `fotoğraf indirilemedi (HTTP ${r.status})` };
     const bayt = await r.arrayBuffer();
-    return bayt.byteLength && bayt.byteLength <= FOTO_EN_FAZLA ? { bayt } : { hata: "fotoğraf boş ya da çok büyük" };
+    return bayt.byteLength && bayt.byteLength <= enFazla ? { bayt } : { hata: "fotoğraf boş ya da çok büyük" };
   } catch (e) { return { hata: `fotoğraf indirilemedi: ${String((e && e.message) || e).split(anahtar).join("***").slice(0, 80)}` }; }
 }
 const kartFotoAnahtari = (kod) => `yk:kartfoto:${kod}`;
@@ -460,7 +470,7 @@ async function kanalAdimi(c) {
   m.son = c.simdi; m.kanalMesaj = [].concat(r.result).map((x) => x.message_id);
   m.dugme = { site, mesaj: album ? (r.not && r.not.ok ? r.not.result.message_id : null) : r.result.message_id, album };
   await ykYaz(c.env, `yk:m:${kod}`, m);
-  idx[kod].son = c.simdi; delete idx[kod].hata; if (!site) idx[kod].sd = 1; c.idxDegisti = true;
+  idx[kod].son = c.simdi; idx[kod].km = m.kanalMesaj[0]; delete idx[kod].hata; if (!site) idx[kod].sd = 1; c.idxDegisti = true;
   d.paylasimlar = [...d.paylasimlar, { kod, zaman: c.simdi, ...(gece ? { gece: true } : {}) }].slice(-400);
   await defterKural(c.env, "kemal", `${kod} kanala paylaşıldı (${KANAL_ADRESI}, ${m.medya.length} medya${gece ? ", bu gece düzeni: sessiz" : `, bugün ${bugun + 1}.`}${site ? "" : ", site düğmesi sonra eklenecek"})`, { kod, neden: "gruptan kodlu geldi, Kamil onayladı, Venom'dan geçti", kapi });
 }
@@ -524,7 +534,7 @@ async function kemalTuru(env, simdi, kapi) {
     if (c.idxDegisti && c.idx) await ykYaz(env, "yk:modeller", c.idx);
     const idx = c.idx || (await ykOku(env, "yk:modeller", {})) || {};
     const kodlar = Object.keys(idx);
-    return nabiz(env, simdi, { durum, bot: d.bot ? d.bot.kullanici : null, kitap: kapi.surum, patron: (k.patron || []).length, grup: k.grup ? k.grup.ad : null, yonetici: k.grup ? Boolean(k.grup.yonetici) : null, adayGrup: Object.keys(d.adayGrup || {}).length, model: kodlar.length, bekleyen: Object.keys(d.albumler || {}).length, yaziBekleyen: kodlar.filter((x) => !idx[x].y && !idx[x].son).length, sirada: kodlar.filter((x) => idx[x].y && !idx[x].son).length, soruda: kodlar.filter((x) => idx[x].soru && !idx[x].son).length, kanal: c.kanalAcik ? (c.gece ? "açık (bu gece düzeni)" : "açık") : "kapalı", site: c.siteHazir, yapayZeka: claudeVar(env) ? "bağlı" : "bağlı değil", paylasim: (d.paylasimlar || []).length, hata: c.hata, bekleme: c.bekleme, reddedilen: c.reddedilen.length });
+    return nabiz(env, simdi, { durum, bot: d.bot ? d.bot.kullanici : null, kitap: kapi.surum, patron: (k.patron || []).length, grup: k.grup ? k.grup.ad : null, yonetici: k.grup ? Boolean(k.grup.yonetici) : null, adayGrup: Object.keys(d.adayGrup || {}).length, model: kodlar.length, bekleyen: Object.keys(d.albumler || {}).length, yaziBekleyen: kodlar.filter((x) => !idx[x].y && !idx[x].son).length, sirada: kodlar.filter((x) => idx[x].y && !idx[x].son).length, soruda: kodlar.filter((x) => idx[x].soru && !idx[x].son).length, kanal: c.kanalAcik ? (c.gece ? "açık (bu gece düzeni)" : "açık") : "kapalı", site: c.siteHazir, sitede: env.SITE ? kodlar.filter((x) => idx[x].st).length : null, siteBekleyen: env.SITE ? kodlar.filter((x) => idx[x].son && !idx[x].st).length : null, siteHata: c.siteHata || c.siteBekleme || null, yapayZeka: claudeVar(env) ? "bağlı" : "bağlı değil", paylasim: (d.paylasimlar || []).length, hata: c.hata, bekleme: c.bekleme, reddedilen: c.reddedilen.length });
   };
   if (!d.bot || simdi - d.bot.zaman > 6 * 3600) {
     const ben = await tg(c, "getMe");
@@ -533,7 +543,7 @@ async function kemalTuru(env, simdi, kapi) {
     d.bot = { id: ben.result.id, kullanici: ben.result.username, zaman: simdi }; c.degisti = true;
   }
   for (let tur = 0; tur < 3; tur++) {
-    const r = await tg(c, "getUpdates", { offset: d.offset || 0, limit: 100, timeout: 0, allowed_updates: ["message", "edited_message", "my_chat_member"] });
+    const r = await tg(c, "getUpdates", { offset: d.offset || 0, limit: 100, timeout: 0, allowed_updates: ["message", "edited_message", "my_chat_member", "edited_channel_post"] });
     if (!r.ok) { c.hata = `güncelleme alınamadı: ${r.description}`; break; }
     for (const u of r.result) {
       try { await guncelleme(c, u); } catch (e) { c.hata = `güncelleme işlenemedi: ${String((e && e.message) || e).slice(0, 100)}`; }
@@ -543,7 +553,8 @@ async function kemalTuru(env, simdi, kapi) {
   }
   if (c.degisti) { await ykYaz(env, "yk:durum", d); c.degisti = false; } // önce okunanlar kaydedilir: sonraki adım patlasa da aynı mesaj iki kez işlenmez
   if (c.kDegisti) { await ykYaz(env, "yk:kimlik", k); c.kDegisti = false; }
-  const adimlar = [["fotoğraflar", () => (k.grup && !k.grup.cikti ? albumleriBitir(c) : null)], ["kanal", () => kanalAdimi(c)], ["site düğmesi", () => siteDugmesi(c)], ["alt yazı", () => (k.grup && !k.grup.cikti ? yazilariHazirla(c) : null)]];
+  const adimlar = [["fotoğraflar", () => (k.grup && !k.grup.cikti ? albumleriBitir(c) : null)], ["kanal", () => kanalAdimi(c)], ["site düğmesi", () => siteDugmesi(c)], ["alt yazı", () => (k.grup && !k.grup.cikti ? yazilariHazirla(c) : null)],
+    ["site (Selin)", () => selinAdimi(c, { ykOku, ykYaz, idxAl, indir: fotoIndir })]];
   for (const [ad, adim] of adimlar) { try { await adim(); } catch (e) { c.hata = `${ad}: ${String((e && e.message) || e).slice(0, 100)}`; } }
   return bitir("çalışıyor");
 }

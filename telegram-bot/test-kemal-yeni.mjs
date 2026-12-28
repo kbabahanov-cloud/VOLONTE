@@ -29,7 +29,8 @@ const GORDU = { emin: true, neden: "", parca: { en: "blazer set", fr: "ensemble 
 const YAZI_AI = (kod, beden) => `✦ VOLONTE ROSE ✦ · ${kod}\n\nEN · ${GORDU.cumle.en}\nSizes ${beden} · Wholesale\n\nFR · ${GORDU.cumle.fr}\nTailles ${beden} · Vente en gros\n\nRU · ${GORDU.cumle.ru}\nРазмеры ${beden} · Опт`;
 // onay: true → her turdan sonra alt yazısı hazır modeller "Kamil onayladı" diye işaretlenir (Venom'un kart kaydı taklidi) ve tur bir kez daha döner.
 // ai: beynin sırayla vereceği cevaplar (nesne = cevap, { hata: 402 } = Anthropic hatası); verilirse Kemal'in kendi yapay zekâ anahtarı bağlanır.
-function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit = "yeni", anahtar = "yeni-kemal-anahtari", uyeler = {}, onay = false, ai = null } = {}) {
+// site: true → Selin'in site deposu (env.SITE) bağlanır; boyut: { dosyaKimliği: bayt } → Telegram'ın bildirdiği dosya boyutu (varsayılan 6).
+function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit = "yeni", anahtar = "yeni-kemal-anahtari", uyeler = {}, onay = false, ai = null, site = false, boyut = {} } = {}) {
   kitapBellegiSil(); _durOnbellekSifirla();
   const depo = new Map(Object.entries({ "kitap:metin": kitap, "kitap:dersler": dersler, "kitap:surum": JSON.stringify({ surum: kitapSurumu(kitap), kural: kuralSayisi(kitap) }), "duzen:eslesme": JSON.stringify({ ozet: ozet(KOD), bitis: T0 + 86400, kalan: 2 }), ...Object.fromEntries(Object.entries(kv).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) }));
   for (const [k, v] of [...depo]) if (v === "null") depo.delete(k);
@@ -49,6 +50,8 @@ function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit 
   };
   if (venom !== undefined) env.VENOM = venom;
   if (ai) env.ANTHROPIC_API_KEY = "sk-ant-deneme";
+  const siteDepo = new Map();
+  if (site) env.SITE = { async get(k, tur) { const v = siteDepo.get(k); return v == null ? null : tur === "json" ? JSON.parse(v) : v; }, async put(k, v) { siteDepo.set(k, v); } };
   const gelen = [], g = [], cagri = [], aiIstek = [], indirilen = [];
   let mesajNo = 9000, uid = 100, mid = 10;
   globalThis.fetch = async (url, istek = {}) => {
@@ -64,7 +67,7 @@ function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit 
     if (!u.startsWith(`https://api.telegram.org/bot${anahtar}/`)) throw new Error(`beklenmeyen adres: ${u.slice(0, 40)}`);
     const metod = u.split("/").pop(), govde = istek.body ? JSON.parse(istek.body) : {};
     cagri.push(metod);
-    if (metod === "getFile") return Response.json({ ok: true, result: { file_id: govde.file_id, file_size: 6, file_path: `photos/${govde.file_id}` } });
+    if (metod === "getFile") return boyut[govde.file_id] > 20 * 1024 * 1024 ? Response.json({ ok: false, description: "Bad Request: file is too big" }) : Response.json({ ok: true, result: { file_id: govde.file_id, file_size: boyut[govde.file_id] || 6, file_path: `photos/${govde.file_id}` } });
     if (metod === "getMe") return Response.json({ ok: true, result: { id: BOT, is_bot: true, username: bot } });
     if (metod === "getUpdates") { const l = gelen.filter((x) => x.update_id >= (govde.offset || 0)).slice(0, govde.limit || 100); return Response.json({ ok: true, result: l }); }
     if (metod === "getChat") return govde.chat_id === "@volonte_official" ? Response.json({ ok: true, result: { id: KANAL, type: "channel", title: "VOLONTE ROSE", username: "volonte_official" } }) : Response.json({ ok: false, description: "chat not found" });
@@ -75,7 +78,7 @@ function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit 
   const ekle = (u) => { gelen.push({ update_id: ++uid, ...u }); return gelen[gelen.length - 1]; };
   const ozel = (kim, text, ek = {}) => ekle({ message: { message_id: ++mid, date: ek.date || T0 - 5, chat: { id: kim.id, type: "private" }, from: kim, ...(text == null ? {} : ek.foto ? { caption: text } : { text }), ...(ek.foto ? { photo: [{ file_id: "kucuk" }, { file_id: ek.foto }] } : {}), ...(ek.album ? { media_group_id: ek.album } : {}) } }).message;
   const sohbet = { id: GRUP, type: "supergroup", title: "VOLONTE Yeni Modeller" };
-  const foto = (kim, caption, ek = {}) => ekle({ [ek.duzenleme ? "edited_message" : "message"]: { message_id: ek.mesaj || ++mid, date: ek.date || T0 - 60, chat: ek.sohbet || sohbet, from: kim, ...(ek.video ? { video: { file_id: ek.video } } : { photo: [{ file_id: "kucuk" }, { file_id: ek.foto || `F${mid}` }] }), ...(caption ? { caption } : {}), ...(ek.album ? { media_group_id: ek.album } : {}), ...(ek.iletilmis ? { forward_origin: { type: "channel", chat: { id: ESKI_KANAL, username: "Volonteroseoffical" } } } : {}) } })[ek.duzenleme ? "edited_message" : "message"];
+  const foto = (kim, caption, ek = {}) => ekle({ [ek.duzenleme ? "edited_message" : "message"]: { message_id: ek.mesaj || ++mid, date: ek.date || T0 - 60, chat: ek.sohbet || sohbet, from: kim, ...(ek.video ? { video: { file_id: ek.video, ...(ek.kapak ? { thumbnail: { file_id: ek.kapak } } : {}) } } : { photo: [{ file_id: "kucuk" }, { file_id: ek.foto || `F${mid}` }] }), ...(caption ? { caption } : {}), ...(ek.album ? { media_group_id: ek.album } : {}), ...(ek.iletilmis ? { forward_origin: { type: "channel", chat: { id: ESKI_KANAL, username: "Volonteroseoffical" } } } : {}) } })[ek.duzenleme ? "edited_message" : "message"];
   const yazi = (kim, text, ek = {}) => ekle({ message: { message_id: ++mid, date: ek.date || T0 - 60, chat: ek.sohbet || sohbet, from: kim, text, ...(ek.cevap ? { reply_to_message: { message_id: ek.cevap } } : {}) } }).message;
   const uyelik = (kim, durum, ek = {}) => ekle({ my_chat_member: { chat: ek.sohbet || sohbet, from: kim, date: T0 - 100, old_chat_member: { user: { id: BOT }, status: "left" }, new_chat_member: { user: { id: BOT }, status: durum } } });
   // Kamil'in onayı (Venom'un kart kaydı): alt yazısı hazır ve paylaşılmamış her model için.
@@ -92,7 +95,10 @@ function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit 
   // hazır kurulum: Patron tanınmış + grup bağlı (yönetici)
   const kur = async () => { ozel(PATRON, `/start ${KOD}`); uyelik(PATRON, "administrator"); await tur(T0); g.length = 0; cagri.length = 0; };
   const model = (kod) => ykOku(env, `yk:m:${kod}`);
-  return { env, depo, gelen, g, cagri, aiIstek, indirilen, ozel, foto, yazi, uyelik, tur, onayla, model, defter, kuyruk, kur };
+  const kanalDuzelt = (mesaj, caption, ek = {}) => ekle({ edited_channel_post: { message_id: mesaj, date: T0, edit_date: T0, chat: { id: ek.kanal || KANAL, type: "channel", title: "VOLONTE ROSE" }, ...(caption == null ? {} : { caption }), photo: [{ file_id: "k" }] } });
+  const siteListe = () => (siteDepo.get("liste") ? JSON.parse(siteDepo.get("liste")) : null);
+  const selinDefter = async () => (await (await env.STOK.get().fetch("https://stok/isd-oku", { method: "POST", body: JSON.stringify({ bot: "selin", denemeDahil: true }) })).json()).map((r) => r.ozet);
+  return { env, depo, siteDepo, siteListe, selinDefter, kanalDuzelt, gelen, g, cagri, aiIstek, indirilen, ozel, foto, yazi, uyelik, tur, onayla, model, defter, kuyruk, kur };
 }
 const gidenler = (g, chat) => g.filter((x) => x.chat_id === chat);
 
@@ -679,4 +685,128 @@ test("TEK TUR: önceki tur sürerken ikinci tur çalışmaz (aynı fotoğraf iki
   t.foto(KAMIL, "3701 siyah 38-44", { foto: "FA" });
   assert.deepEqual(await t.tur(T0 + 60), { durum: "önceki tur sürüyor" });
   assert.equal((await t.tur(T0 + 171)).model, 1);
+});
+
+// =====================================================================================================================
+// SELİN — SİTE ADIMI (Patron, 28 Aralık gece — kural 118, 119): onaylanan ve kanala çıkan model siteye girer; yazı aynen; yapay zekâ yok
+// =====================================================================================================================
+const SITE_KANAL = { "duzen:kanal": { acik: true, site: true } };
+const albumFoto = (t, n, caption, ek = {}) => t.gelen.push({ update_id: 800 + n, message: { message_id: 300 + n, date: T0 - 60, chat: { id: GRUP, type: "supergroup", title: "VOLONTE Yeni Modeller" }, from: KAMIL, media_group_id: ek.album || "A1", ...(caption ? { caption } : {}),
+  ...(ek.video ? { video: { file_id: ek.video, file_unique_id: `U${n}`, ...(ek.kapak ? { thumbnail: { file_id: ek.kapak } } : {}) } } : { photo: [{ file_id: `k${n}-800`, file_unique_id: `U${n}`, width: 600, height: 800 }, { file_id: `k${n}-1280`, file_unique_id: `U${n}`, width: 960, height: 1280 }] }) } });
+
+test("SELİN (site, kural 119): Kamil onaylayıp kanala çıkan model siteye girer — yazı Kemal'in cümlesi AYNEN; kod, renk, beden kendi yerinde; Telegram'a özel kısım yok; yapay zekâ yok; ikinci kez girmez", async () => {
+  const sorular = [];
+  const venom = { isKapisi: async (g) => { sorular.push(g); return { izin: true, kitap: kitapSurumu(kitap) }; } };
+  const t = ortam({ ai: [GORDU], venom, site: true, kv: SITE_KANAL });
+  await t.kur();
+  albumFoto(t, 1, "Code : 5068 / Size 44-46-48-50"); albumFoto(t, 2, null); albumFoto(t, 3, null, { video: "V3", kapak: "T3" });
+  const r1 = await t.tur(T0);
+  assert.equal(r1.sirada, 1); assert.equal(r1.sitede, 0); assert.equal(t.siteListe(), null, "onaylanıp kanala çıkmadan siteye girmez");
+  await t.onayla(T0 + 30);
+  const r = await t.tur(T0 + 60); // onaylandı → kanala çıkar → aynı turda Selin siteye koyar
+  assert.equal(r.hata, null); assert.equal(r.siteHata, null); assert.equal(r.sitede, 1); assert.equal(r.siteBekleyen, 0);
+  assert.equal(gidenler(t.g, KANAL).filter((x) => x.metod === "sendMediaGroup").length, 1);
+  const son = (await t.model("5068")).son;
+  assert.deepEqual(t.siteListe(), [{
+    kod: "5068", bedenler: "44-46-48-50", renkler: [{ en: "ivory", fr: "ivoire", ru: "айвори" }],
+    aciklama: { en: GORDU.cumle.en, fr: GORDU.cumle.fr, ru: GORDU.cumle.ru }, // Kemal'in onaylanan cümlesi, harfi harfine
+    fotolar: [`yeni/5068/${son}-1.jpg`, `yeni/5068/${son}-2.jpg`], videolar: [`yeni/5068/${son}-v3.mp4`], eklenme: new Date(son * 1000).toISOString(),
+  }]);
+  const yazi = JSON.stringify(t.siteListe());
+  for (const yok of ["✦", "VOLONTE ROSE", "Wholesale", "wa.me", "t.me", "Order on WhatsApp", "Website", "#", "http"]) assert.ok(!yazi.includes(yok), `site kaydında "${yok}" olmamalı`);
+  assert.deepEqual([...t.siteDepo.keys()].sort(), [`f/5068/${son}-1.jpg`, `f/5068/${son}-2.jpg`, `f/5068/${son}-v3.mp4`, "liste"]);
+  assert.equal(new Uint8Array(t.siteDepo.get(`f/5068/${son}-1.jpg`))[0], 255);
+  assert.deepEqual(t.indirilen, ["k1-800", "k1-1280", "k2-1280", "V3"]); // okuma için 1 küçük boy; site için her medya BİR kez, en büyük boy
+  assert.equal(t.aiIstek.length, 1, "site için ayrı yapay zekâ çağrısı YOK"); assert.equal(t.depo.get("harcama-gun:selin:2026-12-29"), undefined);
+  // kapı: Selin adına, site_yeni_model; yazının özeti gider
+  const s = sorular.filter((x) => x.is === "site_yeni_model");
+  assert.equal(s.length, 1); assert.deepEqual([s[0].bot, s[0].kod, s[0].foto, s[0].video, s[0].duzeltme], ["selin", "5068", 2, 1, false]);
+  assert.ok((await t.selinDefter()).some((x) => /^5068 siteye girdi \(2 fotoğraf, 1 video\) — neden: Kamil onayladı, kanala çıktı; site yazısı onaylanan alt yazının aynısı — kural 119/.test(x)), (await t.selinDefter()).join("\n"));
+  assert.deepEqual(await ykOku(t.env, "ys:liste"), t.siteListe(), "asıl liste ortak depoda da aynı");
+  // sonraki turlar: yeniden indirmez, yeniden sormaz, mesaj atmaz
+  t.g.length = 0; const n = t.indirilen.length;
+  await t.tur(T0 + 120); await t.tur(T0 + 180);
+  assert.equal(t.indirilen.length, n); assert.equal(sorular.filter((x) => x.is === "site_yeni_model").length, 1); assert.equal(t.g.length, 0);
+});
+
+test("SELİN (site): Venom durdurursa ya da Venom'a ulaşılamazsa model siteye GİRMEZ; site deposu bağlı değilse adım çalışmaz; onaylanmayan model hiç girmez", async () => {
+  const venom = (site) => ({ isKapisi: async (g) => (g.is === "site_yeni_model" ? site : { izin: true, kitap: kitapSurumu(kitap) }) });
+  for (const [ad, v, bekleme] of [["Venom durdurdu", { izin: false, kitap: kitapSurumu(kitap), neden: "deneme: durduruldu" }, /Venom durdurdu: deneme: durduruldu/], ["Venom yok", null, /Venom'a ulaşılamadı/], ["Venom eski baskı", { izin: true, kitap: "2020-01-01.1" }, /okumadan cevap verdi/]]) {
+    const t = ortam({ onay: true, venom: venom(v), site: true, kv: SITE_KANAL });
+    await t.kur();
+    t.foto(KAMIL, "Code : 5068 / Size 44-46-48-50");
+    const r = await t.tur(T0); // onay: true → aynı çağrıda onaylanır, kanala çıkar, Selin kapıya sorar
+    assert.equal(gidenler(t.g, KANAL).length, 1, ad); // kanala çıktı
+    assert.equal(t.siteListe(), null, ad); assert.equal(r.sitede, 0, ad); assert.equal(r.siteBekleyen, 1, ad); assert.match(r.siteHata, bekleme, ad);
+    assert.equal([...t.siteDepo.keys()].length, 0, `${ad}: kapıdan geçmeden fotoğraf da yazılmaz`);
+  }
+  // site deposu bağlı değil: Kemal'in işi aynen sürer, site alanları boş
+  const u = ortam({ onay: true, venom: venomOlur, kv: SITE_KANAL });
+  await u.kur(); u.foto(KAMIL, "Code : 5068 / Size 44-46-48-50");
+  await u.tur(T0); const ru = await u.tur(T0 + 60);
+  assert.equal(gidenler(u.g, KANAL).length, 1); assert.equal(ru.sitede, null); assert.equal(ru.hata, null);
+  // "Paylaşma" denen model kanala da siteye de girmez
+  const w = ortam({ venom: venomOlur, site: true, kv: SITE_KANAL });
+  await w.kur(); w.foto(KAMIL, "Code : 5068 / Size 44-46-48-50");
+  await w.tur(T0); await w.onayla(T0, "red"); await w.tur(T0 + 60); await w.tur(T0 + 120);
+  assert.equal(gidenler(w.g, KANAL).length, 0); assert.equal(w.siteListe(), null);
+});
+
+test("SELİN (site): sadece video gelen modelde kapak = videonun küçük görüntüsü; 20 MB'tan büyük video siteye alınmaz ama fotoğraflar girer; fotoğraf inmezse model bekler, Venom'a bildirilir", async () => {
+  const t = ortam({ onay: true, venom: venomOlur, site: true, kv: SITE_KANAL, boyut: { VBUYUK: 30 * 1024 * 1024 } });
+  await t.kur();
+  t.foto(KAMIL, "Code : 5068 / Size 44-46-48-50", { video: "V1", kapak: "T1" });
+  await t.tur(T0); await t.tur(T0 + 60);
+  const son = (await t.model("5068")).son;
+  assert.deepEqual([t.siteListe()[0].fotolar, t.siteListe()[0].videolar], [[`yeni/5068/${son}-k.jpg`], [`yeni/5068/${son}-v1.mp4`]]);
+  assert.deepEqual(t.siteListe()[0].aciklama, { en: "", fr: "", ru: "" }); // kısa kalıp: cümle yok; beden ve kod yine yerinde
+  assert.equal(t.siteListe()[0].bedenler, "44-46-48-50"); assert.deepEqual(t.siteListe()[0].renkler, []);
+  // ikinci model: fotoğraf + çok büyük video
+  albumFoto(t, 1, "Code : 5070 / Size 36-38", { album: "B1" }); albumFoto(t, 2, null, { album: "B1", video: "VBUYUK", kapak: "T2" });
+  await t.tur(T0 + 3700); await t.tur(T0 + 3760);
+  const m2 = t.siteListe().find((x) => x.kod === "5070");
+  assert.equal(m2.fotolar.length, 1); assert.deepEqual(m2.videolar, []);
+  assert.ok((await t.selinDefter()).some((x) => /^5070 siteye girdi \(1 fotoğraf; 1 video siteye alınamadı/.test(x)));
+  assert.deepEqual(t.siteListe().map((x) => x.kod), ["5070", "5068"], "en yeni model başta");
+  // üçüncü model: fotoğrafın kendisi çok büyük bildirilirse siteye konamaz → 3 denemede Venom'a bildirilir, model listeye girmez
+  const z = ortam({ onay: true, venom: venomOlur, site: true, kv: SITE_KANAL, boyut: { DEV: 15 * 1024 * 1024 } });
+  await z.kur(); z.foto(KAMIL, "Code : 5071 / Size 36-38", { foto: "DEV" });
+  const rz = await z.tur(T0);
+  assert.match(rz.siteHata, /^5071: fotoğraf çok büyük/); assert.equal(z.siteListe(), null);
+  await z.tur(T0 + 60); await z.tur(T0 + 130); await z.tur(T0 + 260); // 2 dakikada bir yeniden dener; üçüncüde Venom'a bildirir
+  assert.ok((await z.kuyruk()).some((x) => x.bot === "selin" && /5071 siteye konamadı — fotoğraf çok büyük/.test(x.konu)), JSON.stringify(await z.kuyruk()));
+  assert.equal(z.g.filter((x) => x.chat_id !== KANAL).length, 0, "Selin kimseye mesaj yazmaz");
+});
+
+test("KANALDA DÜZELTME (kural 119): kanaldaki yazı sonradan düzeltilirse sitedeki yazı da düzelir (kapıdan geçerek); fotoğraflar aynı kalır; kurala uymayan düzeltme siteye alınmaz", async () => {
+  const sorular = [];
+  const venom = { isKapisi: async (g) => { sorular.push(g); return { izin: true, kitap: kitapSurumu(kitap) }; } };
+  const t = ortam({ ai: [GORDU], onay: true, venom, site: true, kv: SITE_KANAL });
+  await t.kur();
+  t.foto(KAMIL, "Code : 5068 / Size 44-46-48-50");
+  await t.tur(T0); await t.tur(T0 + 60);
+  const m = await t.model("5068"), once = t.siteListe()[0];
+  assert.equal(once.aciklama.en, GORDU.cumle.en);
+  // düğme eklenmesi gibi yazıyı değiştirmeyen düzenleme: iş yok
+  t.kanalDuzelt(m.kanalMesaj[0], m.yazi); await t.tur(T0 + 120);
+  assert.equal(sorular.filter((x) => x.is === "site_yeni_model").length, 1);
+  // gerçek düzeltme: cümle ve beden değişti, renk sözü yazıdan çıkarıldı
+  const yeni = "✦ VOLONTE ROSE ✦ · 5068\n\nEN · Tailored blazer set with gold buttons.\nSizes 44-46-48 · Wholesale\n\nFR · Ensemble blazer aux boutons dorés.\nTailles 44-46-48 · Vente en gros\n\nRU · Костюм с жакетом и золотыми пуговицами.\nРазмеры 44-46-48 · Опт";
+  t.kanalDuzelt(m.kanalMesaj[0], yeni); t.kanalDuzelt(m.kanalMesaj[0], yeni, { kanal: ESKI_KANAL }); t.kanalDuzelt(99999, "✦ VOLONTE ROSE ✦ · 5068\nEN · Other.");
+  const r = await t.tur(T0 + 180);
+  assert.equal(r.siteHata, null);
+  const sonra = t.siteListe()[0];
+  assert.deepEqual(sonra.aciklama, { en: "Tailored blazer set with gold buttons.", fr: "Ensemble blazer aux boutons dorés.", ru: "Костюм с жакетом и золотыми пуговицами." });
+  assert.equal(sonra.bedenler, "44-46-48"); assert.deepEqual(sonra.renkler, [], "yazıdan çıkarılan renk sitenin renk yerinden de çıkar");
+  assert.deepEqual([sonra.fotolar, sonra.eklenme], [once.fotolar, once.eklenme]);
+  const d = sorular.filter((x) => x.is === "site_yeni_model" && x.duzeltme);
+  assert.equal(d.length, 1); assert.equal((await t.model("5068")).kanalYazi, yeni); assert.equal((await t.model("5068")).yazi, m.yazi, "onaylanan yazı kayıtta durur");
+  assert.ok((await t.selinDefter()).some((x) => /^5068 site yazısı düzeltildi \(kanaldaki düzeltmeye göre\)/.test(x)));
+  // kurala uymayan düzeltme (kumaş adı): site DEĞİŞMEZ, Venom'a bildirilir
+  t.kanalDuzelt(m.kanalMesaj[0], yeni.replace("with gold buttons", "in pure silk"));
+  const r2 = await t.tur(T0 + 240);
+  assert.match(r2.siteHata, /5068: kanaldaki düzeltme siteye alınmadı — site yazısı: kumaş/);
+  assert.deepEqual(t.siteListe()[0].aciklama, sonra.aciklama);
+  assert.ok((await t.kuyruk()).some((x) => x.bot === "selin" && /5068 kanaldaki yazı düzeltmesi siteye alınmadı/.test(x.konu)));
+  assert.equal(t.g.filter((x) => x.chat_id !== KANAL).length, 0, "düzeltme için kimseye mesaj yazılmaz");
 });

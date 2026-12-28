@@ -8,7 +8,11 @@
 //  /galeri/... → fotoğrafın kendisi (Kemal/Sami Telegram'a bu adresle gönderir)
 //  /olcum      → gizlilik dostu sayım: ülke (ağdan), dil, bakılan model. IP, çerez, kişisel veri YOK.
 //  /ses/slogan.mp3 → kendi ses kaydımız (depoya konunca); yoksa 404 (tarayıcı sesiyle okunur)
-// Veri ve fotoğraflar GitHub deposundan Selin'in iç bağlantısıyla okunur (SELIN_DEPO; depo gizli olsa da çalışır).
+// YENİ DÜZEN (28 Aralık 2026, Patron — kitap kural 118, 119): eski modellerin HEPSİ GİZLİ (silinmedi: depoda ve yedekte durur).
+//  Site sadece Selin'in site deposundaki (env.SITE) onaylı yeni modelleri gösterir; yeni model yokken ana sayfa
+//  "New collection coming soon / Nouvelle collection bientôt" yazar. Eski fotoğraf adresleri (/galeri, /img/galeri) kapalıdır.
+//  /yeni/<kod>/<ad>.mp4 → yeni modelin videosu (site deposundan). Geri dönüş: SITE_DUZEN="eski" ile yüklemek ya da önceki sürüme dönmek.
+// ESKİ DÜZEN: veri ve fotoğraflar GitHub deposundan Selin'in iç bağlantısıyla okunur (SELIN_DEPO; depo gizli olsa da çalışır).
 // Haftalık ziyaret özeti: Sami iç bağlantıyla (SiteIc.ozet) okur, pazartesi sadece Murat'a gönderir.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { SAYFALAR } from "./dist/sayfalar.js";
@@ -20,6 +24,8 @@ const HAM = "https://raw.githubusercontent.com/kbabahanov-cloud/VOLONTE/main/";
 const ANA = "www.wearvolonte.com";
 const GENISLIK = [120, 160, 320, 480, 720, 960, 1280, 1600];
 const bugun = () => new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+const yeniDuzen = (env) => env.SITE_DUZEN !== "eski";
+const kirp = (x, n) => String(x == null ? "" : x).slice(0, n);
 
 // Depodan dosya: Selin'in iç bağlantısıyla; bağlantı yoksa (taslak/yerel deneme) herkese açık ham adres.
 async function depo(env, yol) {
@@ -39,7 +45,22 @@ function temizle(kod, fotolar) {
   if (!temiz.length) temiz = fotolar.slice(0, 1);
   return { temiz, fotolar: [...temiz, ...fotolar.filter((f) => !temiz.includes(f))] }; // model sayfasında afişler en sonda
 }
+// Yeni düzen: Selin'in site deposundaki liste. Sadece sitenin gösterdiği alanlar çıkar; fotoğraf / video yolu "yeni/" ile başlamayan kayıt alınmaz.
+async function yeniVeri(env) {
+  let l = [];
+  try { l = env.SITE ? (await env.SITE.get("liste", { type: "json", cacheTtl: 60 })) || [] : []; } catch { l = []; }
+  return (Array.isArray(l) ? l : []).map((u) => {
+    const fotolar = (u.fotolar || []).filter((f) => /^yeni\/\d{3,6}\/[\w-]+\.jpg$/.test(f));
+    return {
+      d: 1, kod: kirp(u.kod, 6), baslik: "", kategori: "", bedenler: kirp(u.bedenler, 60),
+      renkler: (u.renkler || []).slice(0, 6).map((r) => ({ en: kirp(r && r.en, 40), fr: kirp(r && r.fr, 40), ru: kirp(r && r.ru, 40) })),
+      aciklama: { en: kirp(u.aciklama && u.aciklama.en, 400), fr: kirp(u.aciklama && u.aciklama.fr, 400), ru: kirp(u.aciklama && u.aciklama.ru, 400) },
+      temiz: fotolar, fotolar, videolar: (u.videolar || []).filter((v) => /^yeni\/\d{3,6}\/[\w-]+\.mp4$/.test(v)), eklenme: u.eklenme || null,
+    };
+  }).filter((u) => /^\d{3,6}$/.test(u.kod) && u.fotolar.length);
+}
 async function veri(env) {
+  if (yeniDuzen(env)) return yeniVeri(env);
   const r = await depo(env, "veri/urunler.json");
   const l = r.ok ? await r.json() : [];
   // 13 Kasım (Patron, A3): stoğu biten model sitede görünür kalır, "SOLD OUT" yazar (bitti); "Sil" ile gizlenen model yine görünmez
@@ -51,9 +72,9 @@ async function veri(env) {
   })); // fiyat bilerek yok
 }
 // Sinema girişi kesitleri: elle seçilenler (sitede olanlar), eksikse en yeni modellerin temiz fotoğrafıyla tamamlanır
-function sinema(l) {
+function sinema(l, env) {
   const var_ = new Map(l.map((u) => [u.kod, u]));
-  const k = SECIM.sinema.map(([f, tur]) => ({ f: `galeri/${f}.jpg`, tur, kod: f.split("/")[0] })).filter((x) => var_.has(x.kod) && var_.get(x.kod).fotolar.includes(x.f));
+  const k = yeniDuzen(env) ? [] : SECIM.sinema.map(([f, tur]) => ({ f: `galeri/${f}.jpg`, tur, kod: f.split("/")[0] })).filter((x) => var_.has(x.kod) && var_.get(x.kod).fotolar.includes(x.f));
   const turler = ["savrulma", "yuruyus", "yakin"];
   for (const u of l) { if (k.length >= 7) break; if (!k.some((x) => x.kod === u.kod) && u.temiz[0]) k.push({ f: u.temiz[0], tur: turler[k.length % 3], kod: u.kod }); }
   return k;
@@ -61,15 +82,25 @@ function sinema(l) {
 
 async function sayfa(t, env, canli) {
   const l = await veri(env).catch(() => []);
-  const gomulu = `window.VOLONTE_VERI=${JSON.stringify(l).replace(/</g, "\\u003c")};window.VOLONTE_SINEMA=${JSON.stringify(sinema(l)).replace(/</g, "\\u003c")};${canli ? "" : "window.VOLONTE_TASLAK=1;"}`;
+  const gomulu = `window.VOLONTE_VERI=${JSON.stringify(l).replace(/</g, "\\u003c")};window.VOLONTE_SINEMA=${JSON.stringify(sinema(l, env)).replace(/</g, "\\u003c")};${canli ? "" : "window.VOLONTE_TASLAK=1;"}`;
   let html = SAYFALAR[t].replace("/*VERI*/", gomulu).replace("<!--ON_YUKLE-->", "");
   if (canli) html = html.replace('<meta name="robots" content="noindex">\n', "");
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...(canli ? {} : { "x-robots-tag": "noindex" }) } });
 }
 
+// Fotoğrafın kaynağı: yeni düzende SADECE site deposu ("yeni/…"); eski galeri gizlidir (404). Eski düzende GitHub deposu.
+async function kaynakAl(env, yol) {
+  if (yeniDuzen(env)) {
+    if (!/^yeni\//.test(yol) || !env.SITE) return new Response(null, { status: 404 });
+    const b = await env.SITE.get(`f/${yol.slice(5)}`, { type: "arrayBuffer", cacheTtl: 3600 });
+    return b ? new Response(b, { headers: { "content-type": /\.mp4$/.test(yol) ? "video/mp4" : "image/jpeg" } }) : new Response(null, { status: 404 });
+  }
+  return /^yeni\//.test(yol) ? new Response(null, { status: 404 }) : depo(env, yol);
+}
 async function resim(istek, url, ctx, env) {
   const yol = decodeURIComponent(url.pathname.slice(5));
-  if (!/^galeri\/[\w-]+\/[\w-]+\.(jpe?g|png|webp)$/i.test(yol)) return new Response("yok", { status: 404 });
+  if (!/^(galeri|yeni)\/[\w-]+\/[\w-]+\.(jpe?g|png|webp)$/i.test(yol)) return new Response("yok", { status: 404 });
+  if (yeniDuzen(env) && !/^yeni\//.test(yol)) return new Response("yok", { status: 404 }); // eski modeller gizli: önbellekte kalmış olsa da verilmez
   const iste = Number(url.searchParams.get("w")) || 720;
   const w = GENISLIK.find((x) => x >= iste) || 1600;
   const webp = /image\/webp/.test(istek.headers.get("accept") || "");
@@ -77,7 +108,7 @@ async function resim(istek, url, ctx, env) {
   const onbellek = caches.default;
   const var_ = await onbellek.match(anahtar);
   if (var_) return var_;
-  const kaynak = await depo(env, yol);
+  const kaynak = await kaynakAl(env, yol);
   if (!kaynak.ok) return new Response("yok", { status: 404 });
   const bayt = await kaynak.arrayBuffer();
   let cevap;
@@ -95,6 +126,7 @@ async function resim(istek, url, ctx, env) {
 
 // Fotoğrafın / eski css'in kendisi (Kemal ve Sami Telegram'a bu adresle gönderir; Selin önizlemesi eski css'i kullanır)
 async function dosya(yol, ctx, env) {
+  if (yeniDuzen(env) && /^galeri\//.test(yol)) return new Response("yok", { status: 404 }); // eski modeller gizli
   const anahtar = new Request(`https://site-onbellek/ham/${yol}`);
   const var_ = await caches.default.match(anahtar);
   if (var_) return var_;
@@ -103,6 +135,19 @@ async function dosya(yol, ctx, env) {
   const cevap = new Response(await r.arrayBuffer(), { headers: { "content-type": r.headers.get("content-type") || "image/jpeg", "cache-control": "public, max-age=86400" } });
   ctx.waitUntil(caches.default.put(anahtar, cevap.clone()));
   return cevap;
+}
+
+// Yeni modelin videosu (site deposundan). Telefonlar videoyu parça parça ister (Range); parça isteği 206 ile cevaplanır.
+async function video(istek, yol, env) {
+  const k = yeniDuzen(env) ? await kaynakAl(env, yol) : new Response(null, { status: 404 });
+  if (!k.ok) return new Response("yok", { status: 404 });
+  const bayt = await k.arrayBuffer(), n = bayt.byteLength;
+  const ust = { "content-type": "video/mp4", "accept-ranges": "bytes", "cache-control": "public, max-age=86400" };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(istek.headers.get("range") || "");
+  if (!m || (!m[1] && !m[2])) return new Response(bayt, { headers: { ...ust, "content-length": String(n) } });
+  let bas = m[1] ? Number(m[1]) : Math.max(0, n - Number(m[2])), son = m[1] && m[2] ? Math.min(Number(m[2]), n - 1) : n - 1;
+  if (bas >= n || bas > son) return new Response(null, { status: 416, headers: { "content-range": `bytes */${n}` } });
+  return new Response(bayt.slice(bas, son + 1), { status: 206, headers: { ...ust, "content-range": `bytes ${bas}-${son}/${n}`, "content-length": String(son - bas + 1) } });
 }
 
 // Eski site (GitHub Pages) linkleri → yeni sayfalar
@@ -168,6 +213,7 @@ async function istekIsle(istek, env, ctx) {
   }
   if (p === "/veri") return Response.json(await veri(env), { headers: { "cache-control": "public, max-age=60" } });
   if (p.startsWith("/img/")) return resim(istek, url, ctx, env);
+  if (/^\/yeni\/\d{3,6}\/[\w-]+\.mp4$/.test(p)) return video(istek, p.slice(1), env);
   if (/^\/(galeri\/[\w-]+\/[\w-]+\.(jpe?g|png|webp)|css\/style\.css)$/i.test(p)) return dosya(p.slice(1), ctx, env);
   if (p === "/olcum" && istek.method === "POST") return olcum(istek, env);
   if (p === "/ses/slogan.mp3") {
@@ -191,7 +237,10 @@ export class SiteIc extends WorkerEntrypoint {
       const tur = r.headers.get("content-type") || "";
       const metin = /text|json/.test(tur) ? await r.text() : "";
       sonuc.push({ yol: y, durum: r.status, tur, boyut: metin ? metin.length : (await r.arrayBuffer()).byteLength, yer: r.headers.get("location"),
-        fiyat: /"fiyat"|\bprice\b|\$\s?\d/i.test(metin), kargo: /shipping|kargo|livraison/i.test(metin), model: (metin.match(/"kod":"\d+"/g) || []).length });
+        fiyat: /"fiyat"|\bprice\b|\$\s?\d/i.test(metin), kargo: /shipping|kargo|livraison/i.test(metin), model: (metin.match(/"kod":"\d+"/g) || []).length,
+        // yeni düzen denetimi: eski marka / eski kanal yazısı kalmış mı, "coming soon" var mı, yeni adresler yerinde mi
+        blackRose: /black\s*rose/i.test(metin), eskiKanal: /Volonteroseoffical/i.test(metin), yakinda: /New collection coming soon/.test(metin) && /Nouvelle collection bientôt/.test(metin),
+        yeniKanal: /t\.me\/volonte_official/.test(metin), duzen: yeniDuzen(this.env) ? "yeni" : "eski" });
     }
     return sonuc;
   }
