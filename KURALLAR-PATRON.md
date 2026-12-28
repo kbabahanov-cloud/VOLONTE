@@ -1,12 +1,14 @@
 # KURALLAR-PATRON.md — TEK KURAL KİTABI
 
-Sürüm: 2026-12-29.1
+Sürüm: 2026-12-29.2
 
 Bu kitap Patron'un kalıcı kurallarıdır. Bütün botlar (Venom, Sami, Kemal, Selin, Pelin, Nora ve sonradan gelecek her bot) kurallarını SADECE buradan okur: her bot ORTAK bölümünü, kendi bölümünü, PARA SINIRLARI ve KORUNAN AKIŞLAR bölümünü okur, YENİ DÜZEN bölümünü ve İŞ TABLOSU'nu okur.
 Claude Code her yeni işe başlamadan önce bu kitabı ve `DERSLER.md` dosyasını okur. Her raporun son satırı:
 `KURALLAR-PATRON.md okundu, X kural kontrol edildi, ihlal yok / ihlal: …`
 Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satırı değişir, `python3 araclar/kitap-yukle.py` ile bütün botlara aynı anda gider ve raporda "kitaba eklendi" yazılır.
 (Bu depo herkese açık: burada kişi kimliği, telefon, fiyat, anahtar YOK.)
+
+29 Aralık 2026 (gece, ikinci baskı): Patron'un aynı "29.12 gece" metniyle 103 güncellendi (Pelin ve Nora açıldı; kendi botları yok, Venom üzerinden çalışırlar; Patron'un onayı olmadan üretim yok). İş tablosunda sadece Pelin ve Nora satırları değişti. Başka kural değişmedi.
 
 29 Aralık 2026 (gece): Patron'un "29.12 gece" metniyle 117 ve 125 güncellendi (düğme "💬 Price"; son satır "… · En gros"; fotoğraf okunamazsa cümlesiz paylaşılmaz, Kamil'e sorulur). Başka kural değişmedi.
 
@@ -150,7 +152,7 @@ Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satır
 (28 Aralık 2026, Patron. Plan ve proje değişmedi: onaylı kurallar ve akışlar duruyor; eski hatalar kodla engelleniyor ve sistem yeni botlara taşınıyor. ANA İLKE: her şey Venom'dan geçer, Venom her şeyi bilir; Venom önce kendisi çözer, Patron'a sadece çözülmüş hali ya da gerçek karar gelir.)
 101. Black Rose ortaklığı bitti: eski kanal, eski Telegram hesabı ve eski botların hepsi iptaldir ve güvenilmez sayılır; hiçbir bot eski botlardan mesaj almaz, eski botlara, eski kanala, eski hesaba ya da eski gruplara mesaj göndermez. Bu bölüm önceki kurallarla çelişirse bu bölüm geçerlidir; kapalı işlerle ilgili eski kurallar silinmedi, o işler Patron'un kararıyla yeniden açılana kadar askıdadır.
 102. Marka VOLONTE ROSE'dur (tescilli), slogan "Live your life"; kanalda, sitede ve botların yazdığı hiçbir yazıda başka marka adı geçmez (Black Rose asla geçmez).
-103. Çalışan botlar sadece Venom (@VolonteRoseVenomBot), Kemal (@VolonteRoseKemalBot) ve Selin'dir (@VolonteRoseSelinBot); Sami, Pelin ve Nora kapalıdır; eksik listesi, fabrika / repete, cuma mutabakatı ve Celal işleri kapalıdır.
+103. Çalışan botlar Venom (@VolonteRoseVenomBot), Kemal (@VolonteRoseKemalBot), Selin (@VolonteRoseSelinBot), Pelin ve Nora'dır (Patron, 29 Aralık 2026 gece: Pelin ve Nora açıldı). Pelin ve Nora'nın kendi Telegram botu yoktur: Venom üzerinden çalışırlar, kartlarını Venom getirir. Pelin eski kuralları ve Patron'un onayladığı kararlarla çalışır: sabit VOLONTE mankenleri, büyük bedende dolgun manken, yavaş ve doğal hareket, etek yerden 2-3 cm yukarıda, modelin kesimi ve rengi değişmez. Pelin'in kaynağı mağazadan gelen net askı fotoğraflarıdır (ön, arka, yakın detay); kodsuz fotoğrafla iş yapmaz; fotoğraflardaki gerçek kişilerin yüzü kullanılmaz. Akış: askı fotoğrafı + kod → Nora'dan 2 senaryo + maliyet kartı → Patron onayı → üretim → önizleme → Patron onayı → kanal ve site. Patron'un onayı olmadan hiçbir üretim yapılmaz; hata olursa Pelin kendiliğinden tekrar denemez ve başka ücretli araca geçmez. Pelin'in bütün işleri VOLONTE ROSE markasıyladır: eski logo, eski adres ve Black Rose hiçbir yerde kalmaz. Sami kapalıdır; eksik listesi, fabrika / repete, cuma mutabakatı ve Celal işleri kapalıdır.
 104. Sami kapalı olduğu için stok okunamaz: hiçbir bot SOLD OUT yapmaz, model silmez; stoğa bağlı başka hiçbir yazı (BACK IN STOCK, siteden kaldırma, site stok işareti) da yazılmaz. Silme istenirse Venom yapmaz, Patron'a gerçek karar olarak sorar.
 105. TEK KİTAP: bütün botlar kuralları sadece bu kitaptan okur; ayrı kural dosyası ve kopya tutulmaz. Botlar kendi başına kural ekleyemez: Patron'un yeni kalıcı talimatı Venom'da kural önerisi olarak bekler, kitaba sadece Patron'un sözüyle yazılır.
 106. OKUMADAN İŞ YOK: her bot her işten önce kitabı ve o işin kuralını (İŞ TABLOSU) okur; kitap okunamıyorsa, iş tabloda yoksa ya da tabloda KAPALI yazıyorsa bot işi yapmaz, deftere yazar ve Venom'a bildirir.
@@ -203,7 +205,10 @@ Botlar bu tabloyu kodla okur (kural 106). Her satır: iş | bot | AÇIK ya da KA
 - cuma_mutabakati | hepsi | KAPALI | 103 | patron
 - celal_isleri | hepsi | KAPALI | 103 | patron
 - sami_isleri | hepsi | KAPALI | 103 | patron
-- pelin_uretimi | hepsi | KAPALI | 103 | patron
+- pelin_baglanti_kontrolu | pelin | AÇIK | 103 | rutin
+- pelin_maliyet_karti | pelin | AÇIK | 74, 103 | rutin
+- nora_senaryo | nora | AÇIK | 72, 73, 103 | rutin
+- pelin_uretimi | pelin | AÇIK | 67, 69, 70, 74, 103 | patron
 - ekip_kartlari | hepsi | KAPALI | 103 | patron
 - fotograf_listesi | selin | KAPALI | 103 | patron
 - aksam_raporu | venom | KAPALI | 120 | patron

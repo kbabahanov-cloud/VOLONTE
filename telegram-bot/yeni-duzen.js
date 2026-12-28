@@ -10,7 +10,11 @@ import { kitapKesin, kuralMetni } from "./kitap.js";
 import { defterIs } from "./is-defteri.js";
 
 export const duzenAcik = (env) => String((env && env.DUZEN) || "") === "yeni";
-export const ACIK_BOTLAR = ["venom", "kemal", "selin"]; // kural 103
+export const ACIK_BOTLAR = ["venom", "kemal", "selin"]; // kural 103 — yapay zekâ bütçesi ve günlük tavan bu üçü üzerinden sayılır (kural 74, 122)
+// Patron, 29 Aralık 2026 gece (kural 103): Pelin ve Nora açıldı. Kendi Telegram botları yoktur; Venom üzerinden çalışırlar.
+// Üretim harcamaları üç botun günlük yapay zekâ tavanına karışmasın diye ayrı listededirler.
+export const URETIM_BOTLARI = ["pelin", "nora"];
+export const CALISAN_BOTLAR = [...ACIK_BOTLAR, ...URETIM_BOTLARI];
 export const MARKA = "VOLONTE ROSE"; // kural 102
 export const SLOGAN = "Live your life";
 // Stok okunmadan yapılamayan işler (kural 104). Kitap tablosu açsa bile, yüklemede STOK_OKUNUR=1 bağlanmadıkça kapalıdır
@@ -23,7 +27,7 @@ const simdiSn = () => Math.floor(Date.now() / 1000);
 export async function isKurali(env, bot, is, simdi = simdiSn()) {
   if (!duzenAcik(env)) return { izin: true, zorlama: false, is, kurallar: [], kuralYazisi: [], surum: null, karar: "rutin" };
   const red = (sebep, neden, ek = {}) => ({ izin: false, zorlama: true, is, sebep, neden, ...ek });
-  if (!ACIK_BOTLAR.includes(bot)) return red("kapali", `${bot} kapalı (kural 103)`, { kurallar: [103] });
+  if (!CALISAN_BOTLAR.includes(bot)) return red("kapali", `${bot} kapalı (kural 103)`, { kurallar: [103] });
   const k = await kitapKesin(env, simdi);
   if (!k.ok) return red("kitap", `kitap okunamadı: ${k.neden}`);
   const satir = k.tablo.get(String(is || ""));

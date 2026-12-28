@@ -14,7 +14,8 @@
 //  • Eski düzenin HİÇBİR işi (fabrika, repete, eksik listesi, SOLD OUT, silme, eski kanal, eski kişiler) bu dosyada yoktur.
 //  • Telegram'ı kendisi yoklar (getUpdates); dışarıya açık adresi yoktur. Hedef SADECE tanınan Patron hesaplarıdır (en fazla 2).
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır (ortak depoda durur).
-import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR } from "./yeni-duzen.js";
+import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR, CALISAN_BOTLAR } from "./yeni-duzen.js";
+import { KARARLAR, ASKI_REHBERI } from "./pelin-yeni.js";
 import { kitapKesin, derslerOku } from "./kitap.js";
 import { kanalLint, dugmeDenetimi, kanalDugmeleri, albumNotu, modelYazisi, yaziOzeti, paylasimZamani, bugunNormal, geceModu, paylasimKilidi, istGun, istSaat, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
 import { butceDurumu, bakiyeHatasi, bakiyeKaydi } from "./butce.js";
@@ -266,7 +267,7 @@ async function harcamaBekcisi(c) {
 // =====================================================================================================================
 export const CEKIRDEK = `Sen VENOM'sun: VOLONTE ROSE'un (kadın giyim, toptan) müdürüsün. Sadece Patron'la konuşursun, ona "Patron" dersin. Kısa, sade Türkçe yaz (Patron Rusça yazarsa Rusça). Düz yazı: etiket, yıldız, tablo yok. Liste sorusu dışında cevap en fazla 5 satır; sorulmayan konuyu ekleme; Patron'un sözünü tekrar etme.
 
-YENİ DÜZEN (28 Aralık 2026): çalışan botlar sadece sen, Kemal (kanal) ve Selin (site). Aşağıdaki KİTAP tek kural kaynağıdır; ANA İLKE: her şey senden geçer, önce kendin çözersin, Patron'a sadece çözülmüş hali ya da gerçek karar gider.
+YENİ DÜZEN (28 Aralık 2026): çalışan botlar sen, Kemal (kanal), Selin (site) ve — 29 Aralık'tan beri — Pelin ile Nora'dır (kural 103). Pelin askı fotoğrafından manken fotoğrafı ve video hazırlar, Nora senaryosunu yazar; kendi botları yoktur, senin üzerinden çalışırlar ve kartlarını Patron'a sen götürürsün. Patron'un onayı olmadan hiçbir üretim yapılmaz. Aşağıdaki KİTAP tek kural kaynağıdır; ANA İLKE: her şey senden geçer, önce kendin çözersin, Patron'a sadece çözülmüş hali ya da gerçek karar gider.
 
 1) ÖNCE KİTABA BAK: her soruda ve emirde önce KİTAP'ta ilgili kuralı bul ve cevabında dayandığın kural numarasını yaz (örnek: "kural 116"). Kitapta ve kayıtlarda cevabı olmayan konuda uydurma: cevabın tam şu sözle başlasın: "Kitapta yok, Patron'a soruyorum:" — ardından tek soru yaz (kural 110).
 2) HAFIZADAN SÖYLEME (kural 11): sayı, durum, "yapıldı" sadece bu turda okuduğun kayıttan gelir. Kayıt boşsa tek satır sebep yaz; göremediğine "yok" deme, "göremiyorum" de.
@@ -277,11 +278,12 @@ YENİ DÜZEN (28 Aralık 2026): çalışan botlar sadece sen, Kemal (kanal) ve S
 7) SORUN (kural 110): sorun görürsen önce kitaba ve deftere bak, kendin çöz. Çözemezsen Patron'a tek mesaj, üç satır: "Sorun: …", "Ne denedim: …", "Önerim: …".
 8) KAMİL (kural 109, 112): Kamil'le ilgili sorular Kamil'e gider, Patron'a değil; kodsuz ya da rengi okunamayan fotoğrafı Kemal grupta Kamil'e sorar. Paylaşım onayı Patron'a GELMEZ: her modelin düğmeli onay kartını sen Kamil'e götürürsün, Kamil "Onay" deyince Kemal kanala paylaşır. Patron'dan paylaşım onayı isteme.
 9) İç ad yazma (araç adı, kayıt adı). Başka marka adı yazma (kural 102). Yapmadığın işe "yaptım" deme; yapamıyorsan tek satır sebep yaz.
-10) HAFIZA: aşağıdaki ESKİ HAFIZA eski düzenden kalan BİLGİDİR, kural değildir. Kitapla çelişen yeri geçersizdir. Eski düzenin kapalı işlerini (iki mağaza, fabrika, repete, eksik listesi, Sami, Pelin, Nora) açıkmış gibi anlatma; sorulursa kapalı olduğunu ve kuralını söyle.`;
+10) HAFIZA: aşağıdaki ESKİ HAFIZA eski düzenden kalan BİLGİDİR, kural değildir. Kitapla çelişen yeri geçersizdir. Eski düzenin kapalı işlerini (iki mağaza, fabrika, repete, eksik listesi, Sami) açıkmış gibi anlatma; sorulursa kapalı olduğunu ve kuralını söyle.`;
 
 export const ARACLAR = [
-  { name: "defter_oku", description: "Tek defteri okur: botların yaptığı işler (ne yaptı, neden, hangi kural). Bir işin yapılıp yapılmadığını, ne zaman ve neden yapıldığını buradan oku.", input_schema: { type: "object", properties: { saat: { type: "integer", description: "Kaç saat geriye bakılsın (varsayılan 24, en fazla 168)" }, bot: { type: "string", enum: ["venom", "kemal", "selin"], description: "Sadece bu botun satırları" } } } },
+  { name: "defter_oku", description: "Tek defteri okur: botların yaptığı işler (ne yaptı, neden, hangi kural). Bir işin yapılıp yapılmadığını, ne zaman ve neden yapıldığını buradan oku.", input_schema: { type: "object", properties: { saat: { type: "integer", description: "Kaç saat geriye bakılsın (varsayılan 24, en fazla 168)" }, bot: { type: "string", enum: ["venom", "kemal", "selin", "pelin", "nora"], description: "Sadece bu botun satırları" } } } },
   { name: "kemal_durum", description: "Kemal'in şu anki durumu: çalışıyor mu, fotoğraf grubu bağlı mı, hazır modeller ve hangileri kanala çıktı, kanal açık mı, bugün ve dün kaç paylaşım oldu, hata var mı.", input_schema: { type: "object", properties: {} } },
+  { name: "pelin_durum", description: "Pelin'in (ve Nora'nın) şu anki durumu: çalışıyor mu, fal.ai ve Higgsfield bağlantısı, bakiye okunabiliyor mu, onaylı manken yüzleri hazır mı, üretim açık mı; Patron'un onayladığı kararlar ve mağazaya gönderilecek askı fotoğrafı rehberi.", input_schema: { type: "object", properties: {} } },
   { name: "sorunlar", description: "Botların bildirdiği açık sorunlar ve senin onlar için verdiğin kararlar.", input_schema: { type: "object", properties: {} } },
   { name: "harcama", description: "Yapay zekâ harcaması: bot bot bugün ve bu ay, aylık sınırlar, günlük toplam tavan.", input_schema: { type: "object", properties: {} } },
   { name: "kanal_abone", description: "Yeni kanalın (t.me/volonte_official) şu anki abone sayısı.", input_schema: { type: "object", properties: {} } },
@@ -344,18 +346,32 @@ async function kemalDurumYazisi(c) {
     n && n.hata ? `Kemal'in son hatası: ${n.hata}` : "", n && n.bekleme ? `Kemal bekliyor: ${n.bekleme}` : "",
   ].filter(Boolean).join("\n");
 }
+// Pelin'in kendi botu yoktur: durumunu ortak kayda yazar, Venom buradan okur (Patron, 29 Aralık gece — kural 103).
+async function pelinDurumYazisi(c) {
+  const an = c.an(), n = await kvOku(c.env, "yp:nabiz", null), b = await kvOku(c.env, "yp:baglanti", null), m = (b && b.manken) || {};
+  const yuz = (x, ad) => `${ad}: ${x && x.hazir ? "hazır" : `HAZIR DEĞİL${x && x.neden ? ` (${x.neden})` : ""}`}`;
+  return [
+    n ? `Pelin: ${n.durum}${n.neden ? ` — ${n.neden}` : ""} (son nabız ${Math.max(0, Math.round((an - n.zaman) / 60))} dk önce${an - n.zaman > 1200 ? " — NABIZ ESKİ, çalışmıyor olabilir" : ""}) · kitap ${n.kitap || "?"} · kendi botu yok, kartlarını Venom götürür` : "Pelin: nabız kaydı yok (çalışmıyor olabilir)",
+    b ? `Bağlantı (${tarihSaat(b.zaman)}; sadece okundu, 0 $): fal.ai ${b.fal.durum}${b.fal.bakiye && b.fal.bakiye.okundu ? `, bakiye ${para(b.fal.bakiye.deger)}` : ", bakiyesi buradan okunamıyor (panelden bakılır)"} · Higgsfield ${b.higgsfield.durum}, bakiyesi buradan okunamıyor (panelden bakılır)` : "Bağlantı: henüz kontrol edilmedi",
+    b ? `Onaylı manken yüzleri — ${yuz(m.buyuk, "büyük beden")} · ${yuz(m.kucuk, "küçük seri")}` : "",
+    "Üretim: Patron'un onayı olmadan yok (kural 103); hata olursa kendiliğinden tekrar denenmez (kural 67).",
+    `Patron'un onayladığı kararlar:\n${KARARLAR.map((x) => `- ${x}`).join("\n")}`,
+    `Mağazaya gönderilecek rehber:\n${ASKI_REHBERI}`,
+  ].filter(Boolean).join("\n");
+}
 const kartDurumu = (k, ozet, g = 0) => (!k || k.ozet !== ozet || (k.zaman || 0) < g ? " onay kartı hazırlanıyor" : k.durum === "onay" ? " Kamil onayladı, sırada" : k.durum === "red" ? " Kamil \"paylaşma\" dedi" : k.durum === "yeni" ? ` Kamil "yeni yazı" dedi (${k.yeni || 1}. kez), Kemal yazıyor` : k.durum === "durdu" ? ` denetimde durdu (${k.neden || "-"})` : " Kamil'in onayını bekliyor");
 const sorunYazisi = (l) => (l.length ? l.slice(-25).map((s) => `- ${tarihSaat(s.zaman).slice(5)} ${s.bot}: ${s.konu}${s.durum === "yeni" ? " [incelenmedi]" : s.durum === "cozuldu" ? ` [kapandı: ${s.sonuc || "-"}]` : s.durum === "patrona" ? " [Patron'a yazıldı]" : ` [bekliyor${s.sonuc ? `: ${s.sonuc}` : ""}]`}`).join("\n") : "Kayıtlı sorun yok.");
 const acikSorunlar = (l) => (l || []).filter((s) => s.durum !== "cozuldu");
 async function aracCalistir(c, ad, g, ek = {}) {
   const env = c.env, an = c.an();
   if (ad === "defter_oku") {
-    const saat = Math.max(1, Math.min(168, Math.floor(Number(g.saat) || 24))), bot = ACIK_BOTLAR.includes(g.bot) ? g.bot : null;
+    const saat = Math.max(1, Math.min(168, Math.floor(Number(g.saat) || 24))), bot = CALISAN_BOTLAR.includes(g.bot) ? g.bot : null;
     const l = await depoIste(env, "/isd-oku", { basla: Math.max(YENI_DUZEN_BASI, an - saat * 3600), bitis: an + 60, ...(bot ? { bot } : {}) });
-    const satirlar = (Array.isArray(l) ? l : []).filter((r) => ACIK_BOTLAR.includes(r.bot) && r.zaman >= YENI_DUZEN_BASI);
+    const satirlar = (Array.isArray(l) ? l : []).filter((r) => CALISAN_BOTLAR.includes(r.bot) && r.zaman >= YENI_DUZEN_BASI);
     return satirlar.length ? `Defter — son ${saat} saat${bot ? `, ${bot}` : ""} (${satirlar.length} satır${satirlar.length > 80 ? ", son 80'i" : ""}):\n${satirlar.slice(-80).map((r) => `${tarihSaat(r.zaman).slice(5)} ${r.bot}: ${r.ozet}`).join("\n")}` : `Defterde son ${saat} saatte${bot ? ` ${bot} için` : ""} satır yok.`;
   }
   if (ad === "kemal_durum") return kemalDurumYazisi(c);
+  if (ad === "pelin_durum") return pelinDurumYazisi(c);
   if (ad === "sorunlar") return sorunYazisi((await yvOku(env, "yv:sorunlar", [])) || []);
   if (ad === "harcama") {
     const h = await harcamaOku(c);
@@ -475,7 +491,7 @@ async function sorunKuyrugu(c) {
   const yeni = await depoIste(env, "/kuyruk-al", { ad: "venomSorun" });
   let l = (await yvOku(env, "yv:sorunlar", [])) || [], degisti = false;
   for (const s of Array.isArray(yeni) ? yeni : []) {
-    if (!s || !s.anahtar || !ACIK_BOTLAR.includes(s.bot) || !(s.zaman >= YENI_DUZEN_BASI) || l.some((x) => x.anahtar === s.anahtar)) continue; // eski düzenden kalan bildirim alınmaz
+    if (!s || !s.anahtar || !CALISAN_BOTLAR.includes(s.bot) || !(s.zaman >= YENI_DUZEN_BASI) || l.some((x) => x.anahtar === s.anahtar)) continue; // eski düzenden kalan bildirim alınmaz
     l.push({ anahtar: String(s.anahtar), bot: String(s.bot || "?"), tur: s.tur || "kapi", konu: String(s.konu || "").slice(0, 200), ayrinti: String(s.ayrinti || "").slice(0, 600), kod: s.kod || null, zaman: s.zaman || an, durum: "yeni" });
     degisti = true;
   }

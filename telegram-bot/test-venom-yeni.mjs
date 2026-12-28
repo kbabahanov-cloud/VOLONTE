@@ -261,6 +261,34 @@ test("TEST 1 — kitapta olmayan soru: beyin kitaba bakar, \"Kitapta yok, Patron
   assert.ok((await o.defter()).some((x) => /Patron'un sorusu kitapta yok — "Kitapta yok, Patron'a soruyorum" denildi — neden: kitaba bakıldı, 1 kayıt okundu — kural 8, 11, 110/.test(x)));
 });
 
+test("PELİN (Patron, 29 Aralık gece — kural 103): kendi botu yok; durumunu Venom ortak kayıttan okur, defterdeki Pelin satırlarını da görür", async () => {
+  const o = ortam();
+  await o.kur();
+  assert.match(CEKIRDEK, /Pelin ile Nora'dır \(kural 103\)/); assert.match(CEKIRDEK, /kartlarını Patron'a sen götürürsün/); assert.match(CEKIRDEK, /Patron'un onayı olmadan hiçbir üretim yapılmaz/);
+  assert.ok(!/Sami, Pelin, Nora\) açıkmış/.test(CEKIRDEK), "Pelin ve Nora artık kapalı işler listesinde anlatılmaz");
+  assert.ok(ARACLAR.some((a) => a.name === "pelin_durum"));
+  // Pelin henüz hiç çalışmadıysa uydurmaz
+  o.cevaplar.push({ arac: "pelin_durum" }, { text: "Pelin'in kaydı yok." });
+  o.ozel(PATRON, "Pelin hazır mı?");
+  await o.tur(T0 + 60);
+  const sonuc = (i) => o.claude[i].govde.messages.at(-1).content[0].content;
+  assert.match(sonuc(1), /^Pelin: nabız kaydı yok \(çalışmıyor olabilir\)\nBağlantı: henüz kontrol edilmedi\n/);
+  await o.env.KAYIT.put("yp:nabiz", JSON.stringify({ durum: "çalışıyor", kitap: SURUM, zaman: T0 + 90 }));
+  await o.env.KAYIT.put("yp:baglanti", JSON.stringify({ zaman: T0 + 90, fal: { durum: "bağlı", bakiye: { okundu: false } }, higgsfield: { durum: "anahtar reddedildi (HTTP 401)" }, manken: { buyuk: { hazir: true }, kucuk: { hazir: false, neden: "yüz görseli kayıtta yok" } } }));
+  await o.env.STOK.get().fetch("https://stok/isd-yaz", { method: "POST", body: JSON.stringify({ kayitlar: [{ zaman: T0 + 90, bot: "pelin", tur: "is", ozet: "Bağlantı kontrolü (sadece okundu, 0 $)", deneme: false }] }) });
+  const n = o.claude.length;
+  o.cevaplar.push({ arac: "pelin_durum" }, { arac: "defter_oku", girdi: { saat: 24, bot: "pelin" } }, { text: "Pelin çalışıyor." });
+  o.ozel(PATRON, "Pelin ne durumda?");
+  await o.tur(T0 + 120);
+  const d = sonuc(n + 1);
+  assert.match(d, /^Pelin: çalışıyor \(son nabız 1 dk önce\) · kitap \S+ · kendi botu yok, kartlarını Venom götürür\n/);
+  assert.match(d, /sadece okundu, 0 \$\): fal\.ai bağlı, bakiyesi buradan okunamıyor \(panelden bakılır\) · Higgsfield anahtar reddedildi \(HTTP 401\)/);
+  assert.match(d, /büyük beden: hazır · küçük seri: HAZIR DEĞİL \(yüz görseli kayıtta yok\)/);
+  assert.match(d, /Üretim: Patron'un onayı olmadan yok \(kural 103\)/); assert.match(d, /- Etek ucu yerden 2-3 cm yukarıdadır/); assert.match(d, /ASKI FOTOĞRAFI REHBERİ/);
+  assert.match(sonuc(n + 2), /pelin: Bağlantı kontrolü \(sadece okundu, 0 \$\)/);
+  assert.ok(!/black\s*rose/i.test(d), "Pelin'in durum yazısında başka marka yok");
+});
+
 test("YENİ VENOM (beyin): kayıtlar araçtan okunur; not kaydedilir; yeni talimat kitaba YAZILMAZ, kural önerisi olarak bekler (kural 105)", async () => {
   const o = ortam();
   await o.kur();
@@ -910,7 +938,7 @@ test("YENİ VENOM: Telegram kapısı dar — silme / yazı düzenleme çağrıs�
   assert.equal(o.claude.length, 0); assert.match(gidenler(o.g, PATRON.id).at(-1).text, /Seni tanıyorum Patron/);
   // kodda eski düzenin işi ve eski adresler yok
   const kod = readFileSync(new URL("./venom-yeni.js", import.meta.url), "utf8") + readFileSync(new URL("./venom-yeni-giris.js", import.meta.url), "utf8");
-  assert.ok(!/from "\.\/(venom-bot|venom-giris|worker|selin|sami|pelin)[^"]*"|Volonteroseoffic|deleteMessage|editMessage(?!ReplyMarkup)|setWebhook|sendDocument|forwardMessage|copyMessage/i.test(kod), "eski Venom kodu, eski kanal ve silme çağrısı yüklenen dosyada yok");
+  assert.ok(!/from "\.\/(venom-bot|venom-giris|worker|selin|sami|pelin(?!-yeni\.js"))[^"]*"|Volonteroseoffic|deleteMessage|editMessage(?!ReplyMarkup)|setWebhook|sendDocument|forwardMessage|copyMessage/i.test(kod), "eski Venom kodu, eski kanal ve silme çağrısı yüklenen dosyada yok");
 });
 
 test("YENİ VENOM: aynı anda iki tur çalışmaz; yarıda kalan mesaj ikinci kez beyne gitmez; yapay zekâ hata verirse Patron cevapsız kalmaz", async () => {
