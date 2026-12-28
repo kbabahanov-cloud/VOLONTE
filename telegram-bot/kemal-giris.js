@@ -2,7 +2,8 @@
 // (Testler worker.js'i doğrudan kullanır; "cloudflare:workers" sadece burada.)
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { botSagligi, sonHata } from "./saglik.js";
-import { eskiYolKapali } from "./yeni-duzen.js";
+import { eskiYolKapali, duzenAcik } from "./yeni-duzen.js";
+import { kopruIstegi } from "./anahtar-kopru.js";
 import { venomDugme, venomMesaj, akisDenemesi, venomModelFoto, venomFotoTani, venomOzet, paylasimSil, paylasimDuzelt, venomCalistir, venomHatirlat, venomTasarim, venomSoldOut, venomMpIptal } from "./worker.js";
 export * from "./worker.js";
 export { default } from "./worker.js";
@@ -27,3 +28,9 @@ export class VenomKapisi extends WorkerEntrypoint {
   async saglik() { return botSagligi(this.env, async () => { const k = await this.env.KAYIT.get("kanal", "json"); if (!k || !k.id) return { sorun: "kanal kaydı yok" }; const h = (await sonHata(this.env, "kemal:sonHata")) || (await sonHata(this.env, "kemal:pelinTeslimHata")); if (h) return { sorun: h }; const a = await akisDenemesi(this.env).catch((e) => ({ ok: false, sorun: `akış denemesi: ${String(e && e.message).slice(0, 80)}` })); return a.ok ? { bilgi: `kanal bağlı · ${a.bilgi}` } : { sorun: a.sorun }; }); } // 6 Kasım: 09:30 testi
 }
 eskiKapi(VenomKapisi);
+// YENİ DÜZEN (28 Aralık 2026, Patron: "Venom'u eski beyniyle kur"): Venom'un beyni yapay zekâ anahtarını bu iç bağlantıyla kullanır.
+// Anahtar bu worker'dan ÇIKMAZ: istek buraya gelir, anahtar burada eklenir, sadece api.anthropic.com'a gider. İnternetten erişilemez
+// (sadece servis bağlantısı). Kemal'in kendisi yapay zekâ KULLANMAZ; harcama Venom'un hesabına yazılır (kural 74).
+export class AnahtarKopru extends WorkerEntrypoint {
+  async fetch(istek) { return duzenAcik(this.env) && new URL(istek.url).pathname.startsWith("/anthropic/") ? kopruIstegi(this.env, istek) : new Response("kapalı", { status: 403 }); }
+}

@@ -104,11 +104,11 @@ async function eslesmeDene(c, m) {
   for (const [id, a] of Object.entries(c.d.adayGrup || {})) if (String(a.ekleyen) === String(m.from.id) && !c.k.grup) await grupBagla(c, { id: Number(id), title: a.ad }, m.from, a.yonetici);
   return true;
 }
-async function grupBagla(c, sohbet, ekleyen, yonetici) {
+async function grupBagla(c, sohbet, ekleyen, yonetici, neden = "Patron hesabı botu gruba ekledi") {
   c.k.grup = { id: sohbet.id, ad: sohbet.title || "", ekleyen: ekleyen.id, zaman: c.simdi, yonetici: Boolean(yonetici) };
   c.kDegisti = true; c.izinli.add(String(sohbet.id));
   if (c.d.adayGrup) delete c.d.adayGrup[String(sohbet.id)];
-  await defterKural(c.env, "kemal", `Fotoğraf grubu bağlandı: ${String(sohbet.title || "").slice(0, 60)}`, { neden: "Patron hesabı botu gruba ekledi", kapi: { kurallar: [114], surum: c.kapi.surum } });
+  await defterKural(c.env, "kemal", `Fotoğraf grubu bağlandı: ${String(sohbet.title || "").slice(0, 60)}`, { neden, kapi: { kurallar: [114], surum: c.kapi.surum } });
   await patronaYaz(c, `Fotoğraf grubuna bağlandım: "${sohbet.title || ""}". Modelleri sadece buradan alacağım.${yonetici ? "" : "\n\nDİKKAT: Grupta yönetici değilim, fotoğrafları göremem. Beni grupta yönetici yap."}`);
 }
 async function uyelikDegisti(c, u) {
@@ -209,7 +209,27 @@ async function guncelleme(c, u) {
   const m = u.message || u.edited_message;
   if (!m || !m.chat) return;
   if (m.chat.type === "private") { if (u.message) await ozelMesaj(c, m); return; }
-  if (c.k.grup && !c.k.grup.cikti && m.chat.id === c.k.grup.id) await grupMesaji(c, m, Boolean(u.edited_message));
+  if (c.k.grup && !c.k.grup.cikti && m.chat.id === c.k.grup.id) return grupMesaji(c, m, Boolean(u.edited_message));
+  if (!c.k.grup && (m.chat.type === "group" || m.chat.type === "supergroup") && (await grupTani(c, m.chat))) await grupMesaji(c, m, Boolean(u.edited_message));
+}
+// "Gruba eklendi" haberi kaçtıysa (bot, Patron hesabı tanınmadan önce eklenmiş ya da haber Telegram'da beklerken silinmiş — ders 94):
+// grup bağlı değilken bir gruptan mesaj gelirse Telegram'a sorulur; o grubun SAHİBİ ya da YÖNETİCİSİ tanınan Patron hesabıysa grup bağlanır
+// ve gelen mesaj işlenir. Başka kimsenin grubu bağlanmaz. Aynı grup için 10 dakikada bir kereden fazla sorulmaz.
+async function grupTani(c, sohbet) {
+  if (!patronlar(c).length || !c.d.bot) return false;
+  const aday = (c.d.adayGrup = c.d.adayGrup || {}), a = aday[String(sohbet.id)] || {};
+  if (a.bakildi && c.simdi - a.bakildi < 600 && c.simdi >= a.bakildi) return false;
+  aday[String(sohbet.id)] = { ad: String(sohbet.title || "").slice(0, 80), ekleyen: 0, ekleyenAd: "", yonetici: false, zaman: c.simdi, ...a, bakildi: c.simdi }; c.degisti = true;
+  for (const id of Object.keys(aday).sort((x, y) => aday[x].zaman - aday[y].zaman).slice(0, -5)) delete aday[id];
+  let sahip = null;
+  for (const p of c.k.patron || []) {
+    const u = await tg(c, "getChatMember", { chat_id: sohbet.id, user_id: p.id });
+    if (u.ok && u.result && (u.result.status === "creator" || u.result.status === "administrator")) { sahip = p; break; }
+  }
+  if (!sahip) return false;
+  const ben = await tg(c, "getChatMember", { chat_id: sohbet.id, user_id: c.d.bot.id });
+  await grupBagla(c, sohbet, { id: sahip.id }, Boolean(ben.ok && ben.result && ben.result.status === "administrator"), "grubun sahibi / yöneticisi tanınan Patron hesabı");
+  return true;
 }
 
 // ---------- albümleri sonuçlandır: tamamsa model, eksikse gruba (Kamil'e) soru ----------

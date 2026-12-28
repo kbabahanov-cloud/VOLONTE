@@ -23,7 +23,7 @@ const YAZI_5068 = "✦ VOLONTE ROSE ✦ · 5068\nEN · Sizes 44-46-48-50 · Whol
 const DUGME = (kod) => ({ inline_keyboard: [[{ text: "💬 Order on WhatsApp", url: `https://wa.me/905362390091?text=Hello%20%2F%20Bonjour%2C%20${kod}%20%3F` }], [{ text: "🌐 Website", url: "https://wearvolonte.com" }]] });
 const ORNEK = "Örnek: Code : 5068 / Size 44-46-48-50";
 
-function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit = "yeni", anahtar = "yeni-kemal-anahtari" } = {}) {
+function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit = "yeni", anahtar = "yeni-kemal-anahtari", uyeler = {} } = {}) {
   kitapBellegiSil(); _durOnbellekSifirla();
   const depo = new Map(Object.entries({ "kitap:metin": kitap, "kitap:dersler": dersler, "kitap:surum": JSON.stringify({ surum: kitapSurumu(kitap), kural: kuralSayisi(kitap) }), "duzen:eslesme": JSON.stringify({ ozet: ozet(KOD), bitis: T0 + 86400, kalan: 2 }), ...Object.fromEntries(Object.entries(kv).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) }));
   for (const [k, v] of [...depo]) if (v === "null") depo.delete(k);
@@ -51,7 +51,7 @@ function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit 
     if (metod === "getMe") return Response.json({ ok: true, result: { id: BOT, is_bot: true, username: bot } });
     if (metod === "getUpdates") { const l = gelen.filter((x) => x.update_id >= (govde.offset || 0)).slice(0, govde.limit || 100); return Response.json({ ok: true, result: l }); }
     if (metod === "getChat") return govde.chat_id === "@volonte_official" ? Response.json({ ok: true, result: { id: KANAL, type: "channel", title: "VOLONTE ROSE", username: "volonte_official" } }) : Response.json({ ok: false, description: "chat not found" });
-    if (metod === "getChatMember") return Response.json({ ok: true, result: { status: "administrator", can_post_messages: true } });
+    if (metod === "getChatMember") return Response.json({ ok: true, result: { status: uyeler[`${govde.chat_id}:${govde.user_id}`] || (govde.user_id === BOT ? "administrator" : "left"), can_post_messages: true } }); // uyeler: "sohbet:kişi" → durum
     g.push({ metod, ...govde });
     return Response.json({ ok: true, result: metod === "sendMediaGroup" ? govde.media.map(() => ({ message_id: ++mesajNo })) : { message_id: ++mesajNo } });
   };
@@ -148,6 +148,45 @@ test("YENİ KEMAL: grup sadece Patron hesabı ekleyince bağlanır; yabancının
   s.uyelik(PATRON, "left");
   await s.tur(T0 + 120);
   assert.match(s.g[0].text, /Fotoğraf grubundan çıkarıldım/);
+});
+
+test("YENİ KEMAL: \"gruba eklendi\" haberi kaçtıysa grup, SAHİBİ / YÖNETİCİSİ tanınan Patron hesabıysa ilk mesajda bağlanır ve o mesaj işlenir (ders 94); başkasının grubu bağlanmaz", async () => {
+  // Patron tanınmış; bot gruba daha önce eklenmiş (haber gelmedi). Grubun sahibi Patron hesabı.
+  const t = ortam({ uyeler: { [`${GRUP}:${PATRON.id}`]: "creator" } });
+  t.ozel(PATRON, KOD);
+  assert.equal((await t.tur()).grup, null);
+  t.g.length = 0; t.cagri.length = 0;
+  t.foto(KAMIL, "Code : 5068 / Size 44-46-48-50", { date: T0 + 10 });
+  let r = await t.tur(T0 + 60);
+  assert.equal(r.grup, "VOLONTE Yeni Modeller"); assert.equal(r.yonetici, true);
+  assert.equal(r.model, 1, "bağlanmayı başlatan fotoğraf da alındı");
+  assert.ok(t.g.some((x) => x.chat_id === PATRON.id && /Fotoğraf grubuna bağlandım: "VOLONTE Yeni Modeller"/.test(x.text || "")));
+  assert.ok(t.g.some((x) => x.chat_id === PATRON.id && x.metod === "sendPhoto" && x.caption === YAZI_5068), "5068 alt yazısı Patron'a gösterildi");
+  assert.equal(gidenler(t.g, KANAL).length, 0);
+  assert.ok((await t.defter()).some((x) => /Fotoğraf grubu bağlandı.*grubun sahibi \/ yöneticisi tanınan Patron hesabı.*kural 114/.test(x)));
+  // başkasının grubu (Patron hesabı orada sahip / yönetici değil): bağlanmaz, fotoğraf alınmaz; Telegram'a 10 dakikada bir kereden fazla sorulmaz
+  const s = ortam();
+  s.ozel(PATRON, KOD); await s.tur();
+  s.g.length = 0; s.cagri.length = 0;
+  const sahte = { id: -1005555, type: "supergroup", title: "Sahte Grup" };
+  s.foto(YABANCI, "3701 siyah 38-44", { sohbet: sahte, date: T0 + 10 }); s.foto(YABANCI, "3702 siyah 38-44", { sohbet: sahte, date: T0 + 11 });
+  r = await s.tur(T0 + 60);
+  assert.equal(r.grup, null); assert.equal(r.model, 0); assert.equal(s.g.length, 0, "kimseye yazılmadı");
+  assert.equal(s.cagri.filter((x) => x === "getChatMember").length, 1, "aynı grup için bir kez soruldu");
+  s.foto(YABANCI, "3703 siyah 38-44", { sohbet: sahte, date: T0 + 100 });
+  await s.tur(T0 + 120);
+  assert.equal(s.cagri.filter((x) => x === "getChatMember").length, 1, "10 dakika dolmadan yeniden sorulmaz");
+  // Patron hesabı tanınmamışsa hiç sorulmaz
+  const u = ortam({ uyeler: { [`${GRUP}:${PATRON.id}`]: "creator" } });
+  u.foto(KAMIL, "Code : 5068 / Size 44-46-48-50", { date: T0 + 10 });
+  r = await u.tur(T0 + 60);
+  assert.equal(r.grup, null); assert.ok(!u.cagri.includes("getChatMember"));
+  // grup zaten bağlıysa başka grup (Patron orada yönetici olsa bile) bağlanmaz
+  const v = ortam({ uyeler: { "-1005555:501": "administrator" } });
+  await v.kur();
+  v.foto(KAMIL, "3701 siyah 38-44", { sohbet: sahte, date: T0 + 10 });
+  r = await v.tur(T0 + 60);
+  assert.equal(r.grup, "VOLONTE Yeni Modeller"); assert.equal(r.model, 0); assert.ok(!v.cagri.includes("getChatMember"));
 });
 
 test("YENİ KEMAL (ana akış): kodlu fotoğraf gruptan alınır; alt yazı sadece Patron'a DENEME diye gösterilir; kanala ve gruba hiçbir şey gitmez", async () => {

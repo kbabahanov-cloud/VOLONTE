@@ -3,7 +3,8 @@
 #  • Gizli anahtarlar (BOT_TOKEN vb.) korunur; bu betik hiçbirini okumaz, yazmaz.
 #  • Kişi / grup / kanal kimliği BAĞLANMAZ: yeni Kemal Patron'u tek seferlik eşleşme koduyla, grubu Patron hesabı botu ekleyince tanır.
 #  • Dış adres AÇILMAZ: Kemal Telegram'ı dakikada bir kendisi yoklar.
-#  • Venom ve Selin bağlantısı YOKTUR: Venom yeni düzenle uyanana kadar kanala paylaşım yapılamaz (kural 109).
+#  • Venom bağlantısı VARDIR (kural 109): her kanal paylaşımı Venom'un kapısına sorulur; Venom cevap vermezse paylaşım yapılmaz.
+#    Başka hiçbir bota (Selin, Sami, Pelin) bağlantı yoktur.
 #  • Kitap ortak kayıtta güncel değilse Kemal işe başlamaz: önce `python3 araclar/kitap-yukle.py`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,6 +39,7 @@ cat > "$META" <<JSON
  "bindings":[{"type":"kv_namespace","name":"KAYIT","namespace_id":"$KV"},
              {"type":"durable_object_namespace","name":"KATALOG","class_name":"KatalogDO"},
              {"type":"durable_object_namespace","name":"STOK","class_name":"StokDO"},
+             {"type":"service","name":"VENOM","service":"volonte-venom","entrypoint":"VenomKapi"},
              {"type":"plain_text","name":"BOT_ADI","text":"kemal"},
              {"type":"plain_text","name":"BOT_KULLANICI","text":"VolonteRoseKemalBot"},
              {"type":"plain_text","name":"KAGIT","text":"1"},
@@ -51,7 +53,7 @@ for bekle in 0 4 8 16; do
 done
 rm -f "$META"
 [[ "$sonuc" == True* ]] || { echo "YÜKLENEMEDİ"; exit 1; }
-# Doğrulama: yeni düzen bağlı, eski kimlik / Venom / Selin bağlantısı yok, dış adres kapalı. Tutmazsa dakikalık tur AÇILMAZ.
+# Doğrulama: yeni düzen bağlı, Venom kapısı bağlı, eski kimlik ve başka bot bağlantısı yok, dış adres kapalı. Tutmazsa dakikalık tur AÇILMAZ.
 curl -sS "$API/settings" | python3 -c '
 import sys, json
 b = {x["name"]: x for x in json.load(sys.stdin)["result"]["bindings"]}
@@ -60,10 +62,12 @@ sorun = []
 if (b.get("DUZEN") or {}).get("text") != "yeni": sorun.append("DUZEN=yeni bağlı değil")
 if (b.get("BOT_KULLANICI") or {}).get("text") != "VolonteRoseKemalBot": sorun.append("bot adı bağlı değil")
 if "BOT_TOKEN" not in b: sorun.append("bot anahtarı yok")
-yasak = [n for n, x in b.items() if x["type"] == "service" or n.endswith("_IDS") or n.endswith("_ID") or n.endswith("_SORUMLU")]
+v = b.get("VENOM") or {}
+if not (v.get("type") == "service" and v.get("service") == "volonte-venom" and v.get("entrypoint") == "VenomKapi"): sorun.append("Venom kapısı bağlı değil")
+yasak = [n for n, x in b.items() if (x["type"] == "service" and n != "VENOM") or n.endswith("_IDS") or n.endswith("_ID") or n.endswith("_SORUMLU")]
 if yasak: sorun.append("eski bağlantı duruyor: " + ", ".join(sorted(yasak)))
 if sorun: sys.exit("DOĞRULAMA TUTMADI: " + "; ".join(sorun))
-print("doğrulama: yeni düzen bağlı; eski kimlik / Venom / Selin bağlantısı yok")
+print("doğrulama: yeni düzen bağlı; Venom kapısı bağlı; eski kimlik ve başka bot bağlantısı yok")
 '
 curl -sS "$API/subdomain" | python3 -c 'import sys,json;d=json.load(sys.stdin)["result"];print("dış adres açık mı:", d.get("enabled"));sys.exit(1 if d.get("enabled") else 0)' || { echo "DIŞ ADRES AÇIK — dakikalık tur açılmadı"; exit 1; }
 curl -sS -X PUT "$API/schedules" -H "content-type: application/json" -d '[{"cron":"* * * * *"}]' | python3 -c 'import sys,json;d=json.load(sys.stdin);print("dakikalık tur:", d["success"], [s["cron"] for s in d["result"]["schedules"]])'
