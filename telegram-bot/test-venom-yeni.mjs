@@ -437,7 +437,8 @@ test("UÇTAN UCA (Patron, 28 Aralık gece): Kemal alt yazıyı hazırlar → Ven
   assert.equal(o.kG.length, 0, "Kemal Patron'a ön gösterim / onay isteği göndermez; onaysız kanala da göndermez");
   assert.equal((await yvOku(o.env, "yv:onaylar", [])).length, 0, "onay yokken kapıya gelinmez");
   // Venom: denetler, kartı götürür
-  await o.tur(T0 + 70);
+  const nabiz = await o.tur(T0 + 70);
+  assert.equal(nabiz.kart, "hazır"); // nabızda: kartın gideceği hesap Venom'la eşleşmiş
   const kart = o.g.filter((x) => x.metod === "sendPhoto");
   assert.deepEqual(kart.map((x) => x.chat_id), [PATRON.id, PATRON.id, PATRON.id], "kartlar fotoğraf grubunun sahibi hesaba");
   assert.equal(kart[0].caption, `ONAY — 5068 · 1 medya\nKanala bu yazıyla gidecek:\n\n${YAZI("5068")}`);
@@ -515,6 +516,7 @@ test("ONAY KARTI: kurala uymayan yazı Kamil'e GİTMEZ (Venom durdurur, sorun ya
   await u.kur();
   await ykYaz(u.env, "yk:kimlik", { patron: [{ id: UCUNCU.id }], grup: { id: GRUP, ad: "VOLONTE Yeni Modeller", ekleyen: UCUNCU.id, yonetici: true } });
   await u.modelKoy("5068", { onay: null });
+  assert.equal((await u.tur(T0 + 30)).kart, "grubun sahibi hesap Venom'la eşleşmemiş");
   for (const dk of [1, 2, 30, 200]) await u.tur(T0 + dk * 60);
   assert.equal(u.g.filter((x) => x.chat_id === UCUNCU.id).length, 0);
   const uy = gidenler(u.g, PATRON.id);

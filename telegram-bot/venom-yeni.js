@@ -651,7 +651,10 @@ async function tur(env, an, kapi, kitap, yoklamaSn) {
   const bitir = async (durum) => {
     await kaydet();
     const sorunlar = c.sorunlar || (await yvOku(env, "yv:sorunlar", [])) || [];
-    return nabiz(env, an(), { durum, bot: d.bot ? d.bot.kullanici : null, kitap: kapi.surum, patron: (k.patron || []).length, yapayZeka: claudeVar(env) ? "bağlı" : "bağlı değil", bekleyen: (d.bekleyen || []).length, acikSorun: acikSorunlar(sorunlar).length, harcama: d.harcama || null, rapor: d.rapor || null, hata: c.hata, reddedilen: c.reddedilen.length });
+    // onay kartı kime gider: fotoğraf grubunun sahibi hesap (Kemal'in kaydı) Venom'la eşleşmiş olmalı
+    const kk = (await yvOku(env, "yk:kimlik", null).catch(() => null)) || {}, sahip = kk.grup && !kk.grup.cikti ? kk.grup.ekleyen : null;
+    const kart = !sahip ? "fotoğraf grubu bağlı değil" : patronMu(c, sahip) ? "hazır" : "grubun sahibi hesap Venom'la eşleşmemiş";
+    return nabiz(env, an(), { durum, bot: d.bot ? d.bot.kullanici : null, kitap: kapi.surum, patron: (k.patron || []).length, kart, yapayZeka: claudeVar(env) ? "bağlı" : "bağlı değil", bekleyen: (d.bekleyen || []).length, acikSorun: acikSorunlar(sorunlar).length, harcama: d.harcama || null, rapor: d.rapor || null, hata: c.hata, reddedilen: c.reddedilen.length });
   };
   if (!d.bot || an() - d.bot.zaman > 6 * 3600) {
     const ben = await tg(c, "getMe");
