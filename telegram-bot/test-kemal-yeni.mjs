@@ -1074,3 +1074,22 @@ test("CÜMLESİZ PAYLAŞIM YOK (Patron, 29 Aralık gece): yapay zekâ yoksa mode
   assert.equal(u.aiIstek.length, 4); assert.ok(u.aiIstek[3].messages[0].content.some((x) => x.type === "image"), "yeni fotoğraf okundu");
   assert.equal((await u.model("5091")).yazi, YAZI_AI("5091", "44-46")); assert.equal(r.soruda, 0); assert.equal(r.sirada, 1);
 });
+
+test("MODEL LİSTESİ (Patron, 29 Aralık gece): Kemal modellerin grup / kanal mesaj numaralarını ortak kayda bırakır (fotoğraf ayıklama listesinin linkleri); sadece okur, 30 dakikada bir yeniler", async () => {
+  const t = ortam({ onay: true, venom: venomOlur, kv: { "duzen:kanal": { acik: true, site: true } } });
+  await t.kur();
+  t.foto(KAMIL, "3701 siyah 38-44", { foto: "FA", mesaj: 301, date: T0 - 90 }); t.foto(KAMIL, "3702 bej 46-52", { foto: "FB", mesaj: 302, date: T0 - 80 });
+  await t.tur(T0);
+  const l = JSON.parse(t.depo.get("yk:liste"));
+  assert.deepEqual([l.zaman, l.model, l.cikan, l.grup], [T0, 2, 1, GRUP]);
+  assert.deepEqual(Object.keys(l.modeller).sort(), ["3701", "3702"]);
+  const a = l.modeller["3701"], b = l.modeller["3702"];
+  assert.deepEqual([a.grupMesaj, a.son > 0, a.kanalMesaj.length, a.medya], [301, true, 1, [["f", "FA"]]]); // 3701 kanala çıktı: kanal mesaj numarası listede
+  assert.deepEqual([b.grupMesaj, b.son, b.kanalMesaj, b.yazi, b.soruda], [302, 0, [], true, false]); // 3702 sırada
+  const once = t.depo.get("yk:liste");
+  await t.tur(T0 + 600);
+  assert.equal(t.depo.get("yk:liste"), once, "değişiklik yokken 30 dakika dolmadan yeniden yazılmaz");
+  await t.tur(T0 + 3700); // 60 dk geçti: 3702 de çıktı; liste yenilendi
+  const l2 = JSON.parse(t.depo.get("yk:liste"));
+  assert.equal(l2.zaman, T0 + 3700); assert.ok(l2.modeller["3702"].son > 0); assert.equal(l2.modeller["3702"].kanalMesaj.length, 1);
+});

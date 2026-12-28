@@ -710,6 +710,17 @@ async function kemalTuru(env, simdi, kapi) {
     // Claude Code'un okuyabildiği özet: paylaşılmamış modellerin yazısı (medya sayısı, cümle var mı, gerçek maliyet $)
     const yazilar = {};
     for (const x of kodlar.filter((y) => !idx[y].son && simdi - (idx[y].g || 0) < 3 * 86400).sort((a, b) => idx[b].geldi - idx[a].geldi).slice(0, 15)) { const mm = await ykOku(env, `yk:m:${x}`, null).catch(() => null); if (mm) yazilar[x] = { medya: (mm.medya || []).length, hazir: Boolean(idx[x].y && idx[x].t === TASARIM), cumle: Boolean(mm.okuma && mm.okuma.cumle), usd: mm.maliyet || 0, yeniYazi: mm.yeniYazi || 0 }; }
+    // MODEL LİSTESİ (Patron, 29 Aralık gece — fotoğraf ayıklama listesi): Claude Code'un linkleri çıkarabilmesi için modellerin grup / kanal mesaj
+    // numaraları ortak kayda "yk:liste" diye bırakılır. SADECE OKUR (hiçbir kaydı değiştirmez); 30 dakikada bir ya da model / paylaşım sayısı değişince yenilenir.
+    try {
+      const l = await env.KAYIT.get("yk:liste", "json").catch(() => null);
+      const cikan = kodlar.filter((x) => idx[x].son).length;
+      if (durum === "çalışıyor" && (!l || simdi - (l.zaman || 0) >= 1800 || l.model !== kodlar.length || l.cikan !== cikan)) {
+        const modeller = {};
+        for (const x of kodlar) { const mm = await ykOku(env, `yk:m:${x}`, null).catch(() => null); modeller[x] = { geldi: idx[x].geldi || 0, son: idx[x].son || 0, sitede: Boolean(idx[x].st), yazi: Boolean(idx[x].y), soruda: Boolean(idx[x].soru), grupMesaj: mm ? mm.mesaj || null : null, kanalMesaj: mm && Array.isArray(mm.kanalMesaj) ? mm.kanalMesaj : idx[x].km ? [idx[x].km] : [], medya: mm ? (mm.medya || []).map((z) => [z[0], z[2] && z[2].u ? z[2].u : null]) : [] }; }
+        await env.KAYIT.put("yk:liste", JSON.stringify({ zaman: simdi, model: kodlar.length, cikan, grup: k.grup ? k.grup.id : null, kanal: d.kanal ? d.kanal.kullanici || d.kanal.id || null : null, modeller }));
+      }
+    } catch { /* liste yazılamadıysa iş durmaz */ }
     return nabiz(env, simdi, { yazilar, durum, bot: d.bot ? d.bot.kullanici : null, kitap: kapi.surum, patron: (k.patron || []).length, grup: k.grup ? k.grup.ad : null, yonetici: k.grup ? Boolean(k.grup.yonetici) : null, adayGrup: Object.keys(d.adayGrup || {}).length, model: kodlar.length, bekleyen: Object.keys(d.albumler || {}).length, yaziBekleyen: kodlar.filter((x) => !idx[x].y && !idx[x].son).length, sirada: kodlar.filter((x) => idx[x].y && !idx[x].son).length, soruda: kodlar.filter((x) => idx[x].soru && !idx[x].son).length, kanal: c.kilit.dur ? "durduruldu (Patron)" : c.kanalAcik ? (c.gece ? "açık (bu gece düzeni)" : "açık") : "kapalı", site: c.siteHazir, sitede: env.SITE ? kodlar.filter((x) => idx[x].st).length : null, siteBekleyen: env.SITE ? kodlar.filter((x) => idx[x].son && !idx[x].st).length : null, siteHata: c.siteHata || c.siteBekleme || null, yapayZeka: claudeVar(env) ? "bağlı" : "bağlı değil", paylasim: (d.paylasimlar || []).length, hata: c.hata, bekleme: c.bekleme, reddedilen: c.reddedilen.length });
   };
   if (!d.bot || simdi - d.bot.zaman > 6 * 3600) {
