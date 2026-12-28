@@ -34,7 +34,7 @@ const KART = (kod, oz = OZ(kod), yeniYazi = true) => ({ inline_keyboard: [...kan
 const SONUC = (kod, yazi) => ({ inline_keyboard: [...kanalDugmeleri(kod).inline_keyboard, [{ text: yazi, callback_data: "vk:-" }]] });
 const G = (kod = "5068", ek = {}) => ({ bot: "kemal", is: "kanal_paylasimi", kod, yazi: YAZI(kod), dugmeler: DUGME(kod), kaynak: "grup", hedef: "t.me/volonte_official", medya: 1, bugun: 0, sonPaylasim: 0, ...ek });
 
-function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar = "kemal-anahtari", vBot = "VolonteRoseVenomBot", ai = true, abone = 137, site = false, vHata = null, kemalAi = false } = {}) {
+function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar = "kemal-anahtari", vBot = "VolonteRoseVenomBot", ai = true, abone = 137, site = false, vHata = null, kHata = null, kemalAi = false } = {}) {
   kitapBellegiSil(); _durOnbellekSifirla();
   const depo = new Map(Object.entries({
     "kitap:metin": kitap, "kitap:dersler": dersler, "kitap:surum": JSON.stringify({ surum: SURUM, kural: kuralSayisi(kitap) }),
@@ -55,7 +55,9 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
   const saat = { t: T0 };
   const env = { DUZEN: duzen, BOT_TOKEN: vAnahtar, BOT_ADI: "venom", KAYIT, STOK, KART_ARA_MS: 0 }; // testte kartlar arasında beklenmez
   if (ai) env.ANAHTAR = { fetch: (u, i) => kopruIstegi({ ANTHROPIC_API_KEY: "ai-gizli" }, new Request(u, i)) }; // üretimdeki gibi: anahtar köprüde
-  const kemalEnv = { DUZEN: duzen, BOT_TOKEN: kAnahtar, BOT_ADI: "kemal", KAYIT, STOK, VENOM: { isKapisi: (g) => venomIsKapisiYeni(env, g, saat.t) } };
+  // saat.t: GERÇEK an. Üretimde Venom kapıya sorulduğu andaki gerçek saate bakar; Kemal'in turu ise daha önce başlamıştır (saat.kGecikme:
+  // Kemal'in turunda kanal adımına gelene kadar geçen süre — fotoğraf indirme vb.). İki saat birbirinden ayrılabildiği için ikisi de saat.t'den okur (ders 95).
+  const kemalEnv = { DUZEN: duzen, BOT_TOKEN: kAnahtar, BOT_ADI: "kemal", KAYIT, STOK, SIMDI: () => saat.t, VENOM: { isKapisi: (g) => venomIsKapisiYeni(env, g, saat.t) } };
   if (kemalAi) kemalEnv.ANTHROPIC_API_KEY = "kemal-ai"; // Kemal'in kendi yapay zekâ anahtarı (üretimdeki gibi Kemal'de durur)
   const kCevaplar = [], kClaude = []; // Kemal'in beyni: sıradaki cevaplar / giden istekler
   const siteDepo = new Map(); // Selin'in site deposu (site: true ise Kemal'in turuna bağlanır)
@@ -101,11 +103,12 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
     }
     if (anahtar === kAnahtar) {
       if (metod === "getMe") return Response.json({ ok: true, result: { id: KBOT, is_bot: true, username: "VolonteRoseKemalBot" } });
-      if (metod === "getUpdates") return Response.json({ ok: true, result: kGelen.filter((x) => x.update_id >= (govde.offset || 0)).slice(0, govde.limit || 100) });
+      if (metod === "getUpdates") { saat.t += saat.kGecikme || 0; return Response.json({ ok: true, result: kGelen.filter((x) => x.update_id >= (govde.offset || 0)).slice(0, govde.limit || 100) }); }
       if (metod === "getChat") return govde.chat_id === "@volonte_official" ? Response.json({ ok: true, result: { id: KANAL, type: "channel", title: "VOLONTE ROSE", username: "volonte_official" } }) : Response.json({ ok: false, description: "chat not found" });
       if (metod === "getChatMember") return Response.json({ ok: true, result: { status: govde.user_id === KBOT ? "administrator" : "left", can_post_messages: true } });
       if (metod === "getFile") return Response.json({ ok: true, result: { file_id: govde.file_id, file_size: 5, file_path: `photos/${govde.file_id}` } });
       kG.push({ metod, ...govde });
+      if (kHata && kHata(metod, govde)) return Response.json({ ok: false, description: "Bad Request: deneme hatası" });
       return Response.json({ ok: true, result: metod === "sendMediaGroup" ? govde.media.map(() => ({ message_id: ++mesajNo })) : { message_id: ++mesajNo } });
     }
     throw new Error("bilinmeyen bot anahtarı");
@@ -379,14 +382,16 @@ test("VENOM KAPISI: Kamil'in onayladığı, kurala uyan paylaşımı geçirir (k
   const o = ortam({ kv: { "duzen:kanal": KANAL_ACIK } });
   await o.modelKoy("5068");
   const r = await venomIsKapisiYeni(o.env, G(), T0);
-  assert.deepEqual(r, { izin: true, kitap: SURUM, neden: "kurala uyuyor", sorunlar: [] });
+  assert.deepEqual(r, { izin: true, kitap: SURUM, neden: "kurala uyuyor", sorunlar: [], an: T0 }); // an: Venom'un saati — Kemal paylaşımı bu saatle kaydeder (ders 95)
   assert.equal(o.claude.length, 0); assert.equal(o.cagri.length, 0, "kapı Telegram'a da gitmez");
   assert.ok((await o.defter()).some((x) => /5068 kanal paylaşımı kapıdan geçti \(Kemal → t\.me\/volonte_official\) — neden: Kamil onayladı; yazı, düğmeler, kaynak, saat, sıra kurala uyuyor — kural 113, 114, 116, 117, 125/.test(x) && x.includes(SURUM)));
   assert.deepEqual((await yvOku(o.env, "yv:onaylar")).map((x) => [x.bot, x.is, x.kod, x.zaman]), [["kemal", "kanal_paylasimi", "5068", T0]]);
 });
 
 test("VENOM KAPISI: kurala uymayan paylaşımı durdurur — her sebep kendi kuralıyla; durdurulan iş deftere ve sorunlara yazılır", async () => {
-  const dene = async (ad, hazirla, g, beklenen, simdi = T0) => {
+  // bekle: tek eksik "zamanı gelmedi" (saat, günlük sayı, iki paylaşım arası) — bu bir SORUN değildir: deftere "BEKLİYOR" yazılır,
+  // sorun kuyruğuna düşmez (Venom'un yapay zekâsı boşuna inceleme yapmaz), Kemal modeli kenara almaz (ders 95).
+  const dene = async (ad, hazirla, g, beklenen, simdi = T0, { bekle = false } = {}) => {
     const o = ortam({ kv: { "duzen:kanal": KANAL_ACIK } });
     await o.modelKoy("5068");
     if (hazirla) await hazirla(o);
@@ -394,7 +399,9 @@ test("VENOM KAPISI: kurala uymayan paylaşımı durdurur — her sebep kendi kur
     assert.equal(r.izin, false, ad);
     assert.equal(r.kitap, SURUM, `${ad}: kitabı okudu`);
     assert.ok(r.sorunlar.some((x) => beklenen.test(x)), `${ad}: ${r.sorunlar.join(" | ")}`);
-    assert.ok((await o.defter()).some((x) => /DURDURULDU/.test(x)), `${ad}: deftere yazıldı`);
+    assert.equal(r.bekle === true, bekle, `${ad}: bekle`);
+    assert.ok((await o.defter()).some((x) => (bekle ? /BEKLİYOR: .* — neden: zamanı gelmedi/ : /DURDURULDU/).test(x)), `${ad}: deftere yazıldı`);
+    if (bekle) assert.equal((await (await o.env.STOK.get().fetch("https://stok/kuyruk-al", { method: "POST", body: JSON.stringify({ ad: "venomSorun" }) })).json()).length, 0, `${ad}: sorun kuyruğuna düşmez`);
     return o;
   };
   await dene("kanal kapalı", (o) => o.env.KAYIT.delete("duzen:kanal"), G(), /kanal kapalı — Patron açmadı/);
@@ -412,10 +419,11 @@ test("VENOM KAPISI: kurala uymayan paylaşımı durdurur — her sebep kendi kur
   await dene("site düğmesi başka adrese", null, G("5068", { dugmeler: DUGME("5068").map((sr) => sr.map((x) => x.replace("https://wearvolonte.com", "https://example.com"))) }), /site düğmesi kurala uymuyor \(kural 125\)/);
   await dene("düğme yok", null, G("5068", { dugmeler: [] }), /\(kural 125\)/);
   await dene("medya sayısı tutmuyor", null, G("5068", { medya: 3 }), /medya sayısı kayıtla tutmuyor/);
-  await dene("saat dışı (21:30)", null, G(), /saat 09:00–21:00 dışında \(kural 116\)/, T0 + 8.5 * 3600);
-  await dene("60 dakika geçmedi (Kemal'in kaydı)", (o) => ykYaz(o.env, "yk:durum", { paylasimlar: [{ kod: "5001", zaman: T0 - 1800 }] }), G(), /60 dakika geçmedi \(kural 116\)/);
-  await dene("60 dakika geçmedi (Venom'un kendi onayı)", (o) => yvYaz(o.env, "yv:onaylar", [{ bot: "kemal", is: "kanal_paylasimi", kod: "5001", zaman: T0 - 1200 }]), G(), /60 dakika geçmedi \(kural 116\)/);
-  await dene("günlük hedef doldu", (o) => ykYaz(o.env, "yk:durum", { paylasimlar: [1, 2, 3, 4, 5].map((i) => ({ kod: `50${i}0`, zaman: T0 - i * 4000 })) }), G(), /bugünkü 5 model paylaşıldı \(kural 116\)/);
+  await dene("saat dışı (21:30)", null, G(), /saat 09:00–21:00 dışında \(kural 116\)/, T0 + 8.5 * 3600, { bekle: true });
+  await dene("60 dakika geçmedi (Kemal'in kaydı)", (o) => ykYaz(o.env, "yk:durum", { paylasimlar: [{ kod: "5001", zaman: T0 - 1800 }] }), G(), /60 dakika geçmedi \(kural 116\)/, T0, { bekle: true });
+  await dene("60 dakika geçmedi (Venom'un kendi onayı)", (o) => yvYaz(o.env, "yv:onaylar", [{ bot: "kemal", is: "kanal_paylasimi", kod: "5001", zaman: T0 - 1200 }]), G(), /60 dakika geçmedi \(kural 116\)/, T0, { bekle: true });
+  await dene("günlük hedef doldu", (o) => ykYaz(o.env, "yk:durum", { paylasimlar: [1, 2, 3, 4, 5].map((i) => ({ kod: `50${i}0`, zaman: T0 - i * 4000 })) }), G(), /bugünkü 5 model paylaşıldı \(kural 116\)/, T0, { bekle: true });
+  await dene("saat dışı + yazı da farklı (gerçek durdurma)", null, G("5068", { yazi: `${YAZI("5068")}\nLast chance!` }), /saat 09:00–21:00 dışında \(kural 116\)/, T0 + 8.5 * 3600);
   await dene("tekrar", async (o) => { await o.modelKoy("5068", { son: T0 - 3 * 86400 }); await o.modelKoy("5070"); }, G(), /bu model daha önce paylaşıldı — aynı model iki kez çıkmaz \(kural 116\)/);
   // ONAY (Patron, 28 Aralık gece): Kamil'in onayı olmadan kapıdan geçmez
   const onaysiz = /Kamil bu yazıyı onaylamadı — onay kartı olmadan paylaşılmaz \(kural 109\)/;
@@ -749,6 +757,58 @@ test("BU GECE DÜZENİ (kapı ve para): gecede 3 dakikalık ara aranır, saat / 
   await p.env.KAYIT.put("duzen:apiBakiye", JSON.stringify({ bot: "kemal", zaman: GB + 5 * 3600 + 90 }));
   for (const sn of [120, 700, 1400, 2100]) await p.tur(GB + 5 * 3600 + sn); // harcama 10 dakikada bir yoklanır
   assert.equal(gidenler(p.g, PATRON.id).filter((x) => /^Yapay zekâ hesabının bakiyesi bitti: Kemal'in fotoğraf okuması reddedildi/.test(x.text)).length, 1);
+});
+
+test("İKİ SAAT YOK (ders 95): Kemal'in turu uzun sürse de iki paylaşım arası Venom'la AYNI saatle ölçülür — Venom yanlış yere durdurmaz, boşuna inceleme (para) yok; sadece zamanı gelmemişse sorun açılmaz, model kenara alınmaz", async () => {
+  const gece = { bas: T0 - 3600, bitis: T0 + 8 * 3600, aralikSn: 180, sessiz: true, tavanUsd: 6, bazUsd: 0 };
+  let bozuk = null, bozulan = 0; // bu koddaki modelin kanala gönderimi bozulur (Telegram hatası)
+  const o = ortam({ kv: { "duzen:kanal": { acik: true, gece } }, ai: true, kHata: (metod, g) => { const h = Boolean(bozuk) && g.chat_id === KANAL && /^send(Photo|Video|MediaGroup)$/.test(metod) && String(g.caption || "").includes(bozuk); if (h) bozulan++; return h; } });
+  o.ozel(PATRON, `/start ${KOD}`); await o.tur(T0); o.g.length = 0;
+  o.kemalOzel(PATRON, `/start ${KOD_KEMAL}`); o.kemalUyelik(PATRON);
+  await o.kemalTur(T0); o.kG.length = 0;
+  for (const [kod, geldi] of [["5068", T0 - 600], ["5070", T0 - 500], ["5072", T0 - 400], ["5074", T0 - 300], ["5076", T0 - 200]]) await o.modelKoy(kod, { geldi });
+  const kanal = () => o.kG.filter((x) => x.chat_id === KANAL && /^send(Photo|Video|MediaGroup)$/.test(x.metod)).length - bozulan; // kanala gerçekten çıkan paylaşım sayısı
+  const paylasim = async () => (await yvOku(o.env, "yk:durum")).paylasimlar.map((p) => [p.kod, p.zaman]);
+  const T = T0 + 600;
+  // 1. tur T'de başlar; kanal adımına 40 sn sonra gelir (Kamil toplu fotoğraf atmış, indirme sürmüş). Venom gerçek saatle T+40'ta geçirir.
+  o.saat.kGecikme = 40; await o.kemalTur(T);
+  assert.equal(kanal(), 1);
+  assert.deepEqual(await paylasim(), [["5068", T + 40]], "paylaşım anı = Venom'un geçirdiği GERÇEK an (turun başladığı an değil)");
+  assert.equal((await yvOku(o.env, "yk:m:5068")).son, T + 40); assert.equal((await yvOku(o.env, "yk:modeller"))["5068"].son, T + 40);
+  // 2. tur T+180'de başlar, kanal adımına 2 sn sonra gelir: gerçekte 142 sn geçti → Kemal kapıya SORMAZ.
+  // (Eskiden turun başına göre "180 sn oldu" deyip sorardı; Venom "3 dakika geçmedi" diye durdurur, sorun açılır, yapay zekâ boşuna incelerdi.)
+  o.saat.kGecikme = 2; const n2 = await o.kemalTur(T + 180);
+  assert.equal(kanal(), 1); assert.equal(n2.bekleme, null, "Venom'a sorulmadı bile");
+  // 3. tur T+240: 3 dakika gerçekten doldu → sıradaki model çıkar
+  o.saat.kGecikme = 0; await o.kemalTur(T + 240);
+  assert.equal(kanal(), 2); assert.deepEqual(await paylasim(), [["5068", T + 40], ["5070", T + 240]]);
+  await o.tur(T + 250);
+  assert.ok(!(await o.defter("venom")).some((x) => /DURDURULDU|BEKLİYOR/.test(x)), "Venom hiç durdurmadı");
+  assert.equal(o.claude.length, 0, "yapay zekâ incelemesi yok");
+  // GÖNDERİM BOZULURSA: Venom geçirdi ama Telegram göndermedi → ara yine o geçişten sayılır; Kemal 3 dakika dolmadan başka model için kapıya sormaz
+  bozuk = "5072"; await o.kemalTur(T + 420);
+  assert.equal(kanal(), 2); assert.equal((await yvOku(o.env, "yk:durum")).sonKapi, T + 420);
+  bozuk = null; const n5 = await o.kemalTur(T + 480); // 60 sn sonra: 5072 kenarda (gönderimi bozuldu), sıradaki 5074 — ama ara dolmadı
+  assert.equal(kanal(), 2); assert.equal(n5.bekleme, null);
+  await o.kemalTur(T + 600);
+  assert.deepEqual((await paylasim()).at(-1), ["5074", T + 600]);
+  // VENOM "BEKLE" DERSE (kaydında Kemal'in bilmediği bir geçiş var): sorun açılmaz, yapay zekâ çalışmaz, model kenara alınmaz — süre dolunca AYNI model çıkar
+  const on = await yvOku(o.env, "yv:onaylar"); await yvYaz(o.env, "yv:onaylar", [...on, { bot: "kemal", is: "kanal_paylasimi", kod: "9999", zaman: T + 760 }]);
+  await o.tur(T + 770); // (5072'nin gönderim hatası gerçek bir sorundur; Venom onu burada inceler — aşağıdaki sayımlar ondan SONRAKİ farka bakar)
+  const sorunOnce = ((await yvOku(o.env, "yv:sorunlar", [])) || []).length, aiOnce = o.claude.length, patronOnce = gidenler(o.g, PATRON.id).length;
+  const n6 = await o.kemalTur(T + 790); // Kemal'e göre 190 sn geçti; Venom'un kaydına göre 30 sn
+  assert.match(n6.bekleme, /^Venom durdurdu: son paylaşımdan beri 3 dakika geçmedi \(kural 116\)$/);
+  const sirada = Object.entries(await yvOku(o.env, "yk:modeller")).filter(([, v]) => !v.son).map(([k, v]) => [k, v.hata || 0]);
+  assert.deepEqual(sirada.filter(([k]) => k !== "5072"), [["5076", 0]], "zamanı gelmedi diye model kenara alınmaz");
+  await o.tur(T + 800);
+  assert.equal(((await yvOku(o.env, "yv:sorunlar", [])) || []).length, sorunOnce, "zamanı gelmedi diye sorun açılmaz");
+  assert.equal(o.claude.length, aiOnce, "zamanı gelmedi diye yapay zekâ incelemesi yapılmaz");
+  assert.ok((await o.defter("venom")).some((x) => /^kemal — \d{4} kanal_paylasimi BEKLİYOR: son paylaşımdan beri 3 dakika geçmedi \(kural 116\) — neden: zamanı gelmedi/.test(x)));
+  assert.equal(gidenler(o.g, PATRON.id).length, patronOnce, "zamanı gelmedi diye Patron'a hiçbir şey yazılmaz");
+  await o.kemalTur(T + 940); // Venom'un kaydındaki geçişten 180 sn sonra: önce gönderimi bozulmuş 5072 (5 dakikası doldu, sırası önde) yeniden denenir ve çıkar
+  await o.kemalTur(T + 1120); // 3 dakika sonra 5076 — "zamanı gelmedi" yüzünden kenara alınmamıştı, sırası bozulmadı
+  assert.deepEqual((await paylasim()).slice(-2), [["5072", T + 940], ["5076", T + 1120]]);
+  assert.equal(kanal(), 5, "beş modelin beşi de çıktı; hiçbiri iki kez çıkmadı");
 });
 
 test("YENİ VENOM (sorun, kural 110): botun bildirdiği sorunu önce kendisi inceler; çözemezse Patron'a TEK mesaj (Sorun / Ne denedim / Önerim); çözdüyse Patron'a yazmaz", async () => {

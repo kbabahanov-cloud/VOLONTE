@@ -587,8 +587,10 @@ async function kanalAdimi(c) {
     await venomaBildir(c.env, "kemal", { anahtar: `yarim:${d.yarim.kod}:${d.yarim.zaman}`, kod: d.yarim.kod, konu: `Kemal: ${d.yarim.kod} paylaşımı yarıda kaldı — kanalda var mı bakılmalı`, ayrinti: "İki kez paylaşmamak için paylaşılmış sayıldı." });
     d.yarim = null; c.degisti = true;
   }
-  const bugun = bugunNormal(d.paylasimlar, c.simdi), sonPaylasim = Math.max(0, ...d.paylasimlar.map((p) => p.zaman));
-  const z = paylasimZamani({ simdi: c.simdi, bugun, sonPaylasim, hedef: (c.kanalAyar && c.kanalAyar.hedef) || GUNLUK_HEDEF, gece });
+  // İki paylaşım arası GERÇEK saatle ölçülür (turun başladığı an değil) ve Venom'un son geçiş anı da sayılır: Venom da gerçek saatle ölçer;
+  // iki ayrı saat olunca Venom yanlış yere "bekle" diyordu (ders 95).
+  const an = c.an(), bugun = bugunNormal(d.paylasimlar, an), sonPaylasim = Math.max(0, d.sonKapi || 0, ...d.paylasimlar.map((p) => p.zaman));
+  const z = paylasimZamani({ simdi: an, bugun, sonPaylasim, hedef: (c.kanalAyar && c.kanalAyar.hedef) || GUNLUK_HEDEF, gece });
   if (!z.izin) return;
   // Sıra: SADECE yeni tasarımla yazılmış, Kamil'in onayladığı (Venom'un kart kaydı; onaylanan yazı = şimdiki yazı) ve daha önce paylaşılmamış modeller.
   const kartlar = (await ykOku(c.env, "yv:kartlar", {})) || {}, bekle = gece ? 300 : 3600;
@@ -604,19 +606,22 @@ async function kanalAdimi(c) {
   const sayfa = Boolean(idx[kod].st), dugme = kanalDugmeleri(kod, { sayfa }), dugmeD = dugmeDenetimi(dugme, { kod });
   if (!dugmeD.ok) return sorun(`düğmeler kurala uymuyor: ${dugmeD.sorunlar.join("; ")}`);
   const kapi = await venomKapisi(c.env, "kemal", "kanal_paylasimi", { kod, yazi, dugmeler: dugme.inline_keyboard.map((sr) => sr.map((x) => `${x.text} → ${x.url}`)), kaynak: "grup", hedef: KANAL_ADRESI, medya: m.medya.length, bugun, sonPaylasim }, c.simdi);
-  if (!kapi.izin) { c.bekleme = kapi.neden; if (kapi.sebep === "venom_red") { idx[kod].hata = c.simdi; c.idxDegisti = true; } return; }
-  d.yarim = { kod, zaman: c.simdi };
+  if (!kapi.izin) { c.bekleme = kapi.neden; if (kapi.sebep === "venom_red" && !kapi.bekle) { idx[kod].hata = c.simdi; c.idxDegisti = true; } return; } // bekle: sadece zamanı gelmemiş — model kenara alınmaz
+  // Paylaşım anı = Venom'un geçiş anı (Venom'un saati); gelmediyse kendi gerçek saati. Geçiş anı ayrıca saklanır: gönderim bozulsa da ara ondan sayılır.
+  const va = Number(kapi.an) || 0, zaman = va && Math.abs(va - c.an()) <= 600 ? Math.max(va, c.an()) : c.an();
+  d.sonKapi = zaman;
+  d.yarim = { kod, zaman };
   await ykYaz(c.env, "yk:durum", d); // gönderimden ÖNCE işaret: tur yarıda kalırsa aynı model ikinci kez gitmez
   const r = await medyaGonder(c, d.kanal.id, m.medya, yazi, kod, { sayfa, sessiz });
   d.yarim = null; c.degisti = true;
   if (!r.ok) return sorun(`Telegram: ${r.description}`);
   const album = Array.isArray(r.result);
   if (r.not && !r.not.ok) { d.notBekleyen = { kod, zaman: c.simdi, deneme: 1 }; c.hata = `${kod}: düğmeli mesaj gitmedi, yeniden denenecek (${String(r.not.description || "").slice(0, 60)})`; }
-  m.son = c.simdi; m.kanalMesaj = [].concat(r.result).map((x) => x.message_id);
+  m.son = zaman; m.kanalMesaj = [].concat(r.result).map((x) => x.message_id);
   m.dugme = { mesaj: album ? (r.not && r.not.ok ? r.not.result.message_id : null) : r.result.message_id, album, ...(sayfa ? { sayfa: true } : {}) };
   await ykYaz(c.env, `yk:m:${kod}`, m);
-  idx[kod].son = c.simdi; idx[kod].km = m.kanalMesaj[0]; delete idx[kod].hata; if (!sayfa) idx[kod].sd = 1; c.idxDegisti = true;
-  d.paylasimlar = [...d.paylasimlar, { kod, zaman: c.simdi, ...(gece ? { gece: true } : {}) }].slice(-400);
+  idx[kod].son = zaman; idx[kod].km = m.kanalMesaj[0]; delete idx[kod].hata; if (!sayfa) idx[kod].sd = 1; c.idxDegisti = true;
+  d.paylasimlar = [...d.paylasimlar, { kod, zaman, ...(gece ? { gece: true } : {}) }].slice(-400);
   await defterKural(c.env, "kemal", `${kod} kanala paylaşıldı (${KANAL_ADRESI}, ${m.medya.length} medya${gece ? ", bu gece düzeni: sessiz" : `, bugün ${bugun + 1}.`})`, { kod, neden: "gruptan kodlu geldi, Kamil onayladı, Venom'dan geçti", kapi });
 }
 // Model siteye girince: paylaşımın "🌐 Website" düğmesi modelin sitedeki KENDİ sayfasına çevrilir (kural 125: "modelin kendi sayfası; yoksa
@@ -674,6 +679,8 @@ async function kemalTuru(env, simdi, kapi) {
   const kanalAyar = await env.KAYIT.get("duzen:kanal", "json").catch(() => null);
   const venomDurum = (await ykOku(env, "yv:durum", null)) || {}; // sadece OKUNUR: Patron günlük tavanda "bugün devam et" dedi mi
   const c = { env, simdi, d, k, kapi, kanalAyar, gece: geceModu(kanalAyar, simdi), siteHazir: Boolean(kanalAyar && kanalAyar.site === true), gunDur: venomDurum.gunDur || null, kanalAcik: Boolean(kanalAyar && kanalAyar.acik === true), izinli: new Set([...(k.patron || []).map((p) => String(p.id)), ...(k.grup ? [String(k.grup.id)] : [])]), gonderim: 0, reddedilen: [], degisti: false, kDegisti: false, idxDegisti: false, hata: null, bekleme: null };
+  // Turun içindeki GERÇEK an: tur uzun sürebilir (fotoğraf indirme, okuma); iki paylaşım arası turun başladığı anla ölçülmez (ders 95).
+  const t0 = Date.now(); c.an = typeof env.SIMDI === "function" ? () => Number(env.SIMDI()) || simdi : () => simdi + Math.floor((Date.now() - t0) / 1000);
   const bitir = async (durum) => {
     if (c.degisti) await ykYaz(env, "yk:durum", d);
     if (c.kDegisti) await ykYaz(env, "yk:kimlik", k);

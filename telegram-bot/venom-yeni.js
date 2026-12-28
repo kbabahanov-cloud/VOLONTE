@@ -65,7 +65,9 @@ export async function venomIsKapisiYeni(env, g = {}, simdi = Math.floor(Date.now
   else if (bot === "selin" && k.is === "site_yeni_model") sorunlar = await siteDenetimi(env, g, kod);
   else sorunlar = [`Venom bu işi henüz denetleyemiyor (${k.is}) — denetimi yazılana kadar yapılmaz`];
   if (sorunlar.length) {
-    await defterKural(env, "venom", `${bot} — ${kod ? `${kod} ` : ""}${k.is} DURDURULDU: ${sorunlar[0]}`, { kod, neden: "kurala uymuyor", kapi: k });
+    await defterKural(env, "venom", `${bot} — ${kod ? `${kod} ` : ""}${k.is} ${sorunlar.bekle ? "BEKLİYOR" : "DURDURULDU"}: ${sorunlar[0]}`, { kod, neden: sorunlar.bekle ? "zamanı gelmedi" : "kurala uymuyor", kapi: k });
+    // Tek eksik "zamanı gelmedi" ise (saat, günlük sayı, iki paylaşım arası) bu bir SORUN değildir: inceleme açılmaz (yapay zekâ harcaması yok), bot bekler (ders 95)
+    if (sorunlar.bekle) return { izin: false, bekle: true, kitap: k.surum, neden: sorunlar[0], sorunlar: [...sorunlar] };
     await depoIste(env, "/kuyruk-ekle", { ad: "venomSorun", kayit: { tur: "venom_red", bot, anahtar: `red:${bot}:${k.is}:${kod || "-"}:${sorunlar[0]}`.slice(0, 120), konu: `${bot}: ${kod ? `${kod} ` : ""}${k.is} Venom kapısında durdu — ${sorunlar[0]}`.slice(0, 200), ayrinti: sorunlar.slice(0, 5).join("; ").slice(0, 600), kod, zaman: simdi } }).catch(() => null);
     return { izin: false, kitap: k.surum, neden: sorunlar[0], sorunlar };
   }
@@ -75,7 +77,7 @@ export async function venomIsKapisiYeni(env, g = {}, simdi = Math.floor(Date.now
     if (k.is === "site_yeni_model") await defterKural(env, "venom", `${kod} ${g.duzeltme ? "site yazısı düzeltmesi" : "siteye giriş"} kapıdan geçti (Selin → site)`, { kod, neden: "Kamil onayladı, kanala çıktı; site yazısı alt yazının aynısı", kapi: k });
     else await defterKural(env, "venom", `${kod} kanal paylaşımı kapıdan geçti (Kemal → ${KANAL_ADRESI})`, { kod, neden: "Kamil onayladı; yazı, düğmeler, kaynak, saat, sıra kurala uyuyor", kapi: k });
   }
-  return { izin: true, kitap: k.surum, neden: "kurala uyuyor", sorunlar: [] };
+  return { izin: true, kitap: k.surum, neden: "kurala uyuyor", sorunlar: [], an: simdi }; // an: Venom'un saati — Kemal paylaşımı BU saatle kaydeder (iki ayrı saat olmasın; ders 95)
 }
 // Kanal paylaşımı denetimi (kural 109, 113, 114, 116, 117, 125). Kemal'in SÖYLEDİĞİNE değil, ortak depodaki KAYDA bakar:
 // model gruptan mı geldi, alt yazı o kayıttan çıkan yazıyla aynı mı, KAMİL BU YAZIYI ONAYLADI MI, daha önce paylaşıldı mı, saat / sıra.
@@ -105,7 +107,7 @@ async function kanalDenetimi(env, g, kod, simdi) {
   const paylasimlar = Array.isArray(kd.paylasimlar) ? kd.paylasimlar : [], onaylar = (await yvOku(env, "yv:onaylar", [])) || [];
   const son = Math.max(0, ...paylasimlar.map((p) => p.zaman), ...onaylar.filter((o) => o.is === "kanal_paylasimi" && o.kod !== kod).map((o) => o.zaman));
   const z = paylasimZamani({ simdi, bugun: bugunNormal(paylasimlar, simdi), sonPaylasim: son, hedef: (kanal && kanal.hedef) || GUNLUK_HEDEF, gece });
-  if (!z.izin) s.push(`${z.neden} (kural 116)`);
+  if (!z.izin) { if (!s.length) s.bekle = true; s.push(`${z.neden} (kural 116)`); } // başka eksik yoksa: sadece zamanı gelmemiş
   return s;
 }
 

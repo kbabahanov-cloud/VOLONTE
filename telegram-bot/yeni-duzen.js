@@ -89,8 +89,8 @@ export async function venomKapisi(env, bot, is, g = {}, simdi = simdiSn()) {
   if (!v) { const s = { ...k, izin: false, sebep: "venom_yok", neden: "Venom'a ulaşılamadı — iş Venom'dan geçmeden yapılmaz (kural 109)" }; await kapiRed(env, bot, s, { kod: g.kod || null, simdi }); return s; }
   // Venom'un cevabı ancak kitabın AYNI baskısını okuduysa geçerlidir (eski kodla duran Venom'un "olur"u sayılmaz — ders 84)
   if (v.kitap !== k.surum) { const s = { ...k, izin: false, sebep: "venom_yok", neden: `Venom kitabın bu baskısını (${k.surum}) okumadan cevap verdi — sayılmaz (kural 106, 109)` }; await kapiRed(env, bot, s, { kod: g.kod || null, simdi }); return s; }
-  if (!v.izin) return { ...k, izin: false, sebep: "venom_red", neden: `Venom durdurdu: ${v.neden}`, sorunlar: v.sorunlar || [] }; // Venom kendi defterine yazdı
-  return { ...k, venom: true };
+  if (!v.izin) return { ...k, izin: false, sebep: "venom_red", bekle: v.bekle === true, neden: `Venom durdurdu: ${v.neden}`, sorunlar: v.sorunlar || [] }; // Venom kendi defterine yazdı; bekle: sadece zamanı gelmemiş
+  return { ...k, venom: true, an: Number(v.an) || null }; // an: Venom'un saati (iş bu saatle kaydedilir; ders 95)
 }
 
 // ---------- ESKİ BAĞLANTI YOK (kural 101, 113) ----------
