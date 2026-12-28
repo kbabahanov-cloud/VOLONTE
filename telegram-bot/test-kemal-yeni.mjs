@@ -103,7 +103,7 @@ test("YENİ KEMAL: Patron tek seferlik eşleşme koduyla tanınır; tanımadığ
   assert.equal(r.durum, "çalışıyor"); assert.equal(r.patron, 1); assert.equal(r.kanal, "kapalı");
   assert.equal(gidenler(t.g, YABANCI.id).length, 0); // yabancıya tek satır yok
   assert.equal(t.g.length, 1); assert.equal(t.g[0].chat_id, PATRON.id); assert.match(t.g[0].text, /Tanıdım — Patron hesabı kaydedildi/); assert.match(t.g[0].text, /Kanal kapalı/);
-  assert.ok((await t.defter()).some((x) => /Patron hesabı eşleşme koduyla tanındı — neden: tek seferlik kod doğru — kural 101, 123 \(kitap 2026-12-28\.2\)/.test(x)));
+  assert.ok((await t.defter()).some((x) => /Patron hesabı eşleşme koduyla tanındı — neden: tek seferlik kod doğru — kural 101, 123 \(kitap 2026-12-28\.3\)/.test(x)));
   t.g.length = 0;
   t.ozel(PATRON2, KOD); t.ozel(YABANCI, KOD); // ikinci hesap tanınır; kod iki hesapla tükenir → üçüncü kişi tanınmaz
   r = await t.tur(T0 + 60);
@@ -202,7 +202,7 @@ test("YENİ KEMAL (ana akış): kodlu fotoğraf gruptan alınır; alt yazı sade
   assert.match(t.g[1].text, /^DENEME — 3701 kanala GİTMEDİ; sadece sana gösterildi\./); assert.match(t.g[1].text, /Gruba atan: Kamil/); assert.match(t.g[1].text, /Denetim \(kural 117\): geçti/); assert.match(t.g[1].text, /Düğmeler: 💬 Order on WhatsApp · 🌐 Website/); assert.match(t.g[1].text, /sen onaylamadan paylaşım yok/);
   assert.ok(!t.cagri.includes("getChat")); // kanal kapalıyken kanala bakmaz bile
   const d = await t.defter();
-  assert.ok(d.some((x) => x === "3701 gruptan alındı: siyah, kırmızı · 38-44 · 1 medya — neden: Kamil gruba koduyla attı — kural 114 (kitap 2026-12-28.2)"), d.join("\n"));
+  assert.ok(d.some((x) => x === "3701 gruptan alındı: siyah, kırmızı · 38-44 · 1 medya — neden: Kamil gruba koduyla attı — kural 114 (kitap 2026-12-28.3)"), d.join("\n"));
   assert.ok(d.some((x) => /3701 alt yazı ön gösterimi Patron'a yazıldı \(kanala gitmedi\) — neden: kanal kapalı — Patron onayı bekleniyor — kural 117/.test(x)));
   t.g.length = 0;
   await t.tur(T0 + 60); await t.tur(T0 + 120); // aynı model ikinci kez gösterilmez, aynı mesaj ikinci kez işlenmez
@@ -305,7 +305,7 @@ test("PATRON KALIBI (28 Aralık): gruptaki \"Code : 5068 / Size 44-46-48-50\" ya
 });
 
 test("KANAL: albümün düğmeli kısa satırı gitmezse sonraki turda BİR kez daha denenir; albüm ikinci kez GİTMEZ", async () => {
-  const venom = { isKapisi: async () => ({ izin: true, kitap: "2026-12-28.2" }), sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
+  const venom = { isKapisi: async () => ({ izin: true, kitap: "2026-12-28.3" }), sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
   const t = ortam({ venom, kv: { "duzen:kanal": { acik: true } } });
   await t.kur();
   t.foto(KAMIL, "Code : 5068 / Size 44-46-48-50", { album: "N1", foto: "N1A" }); t.foto(KAMIL, null, { album: "N1", foto: "N1B" });
@@ -370,7 +370,7 @@ test("YENİ KEMAL: Patron özelden kodlu fotoğraf atarsa alt yazıyı görür (
   assert.deepEqual([t.g[0].metod, t.g[0].photo, t.g[0].caption], ["sendPhoto", "OZEL", YAZI_3701]); assert.deepEqual(t.g[0].reply_markup, DUGME("3701")); // fotoğrafıyla, düğmeleriyle: kanalda nasıl görünecekse öyle
   assert.match(t.g[1].text, /^DENEME — yukarıdaki sadece sana gösterildi; kanala gitmedi, kayda alınmadı\.\nDenetim \(kural 117\): geçti\nDüğmeler: 💬 Order on WhatsApp · 🌐 Website/);
   assert.match(t.g[2].text, /^Alt yazı yazamam — eksik: model kodu, beden\./); assert.match(t.g[2].text, /sana değil, gruba — Kamil'e — sorarım/);
-  assert.match(t.g[3].text, /^Kemal — kitap 2026-12-28\.2\nFotoğraf grubu: "VOLONTE Yeni Modeller"\nHazır model: 0 \(kanala çıkmış: 0\)\nCevap beklenen fotoğraf: 0\nKanal: KAPALI \(Patron onayı bekleniyor\)$/);
+  assert.match(t.g[3].text, /^Kemal — kitap 2026-12-28\.3\nFotoğraf grubu: "VOLONTE Yeni Modeller"\nHazır model: 0 \(kanala çıkmış: 0\)\nCevap beklenen fotoğraf: 0\nKanal: KAPALI \(Patron onayı bekleniyor\)$/);
   assert.match(t.g[4].text, /^Ben Kemal\. Tek işim/);
 });
 
@@ -386,14 +386,14 @@ test("KANAL KİLİDİ: kanal kaydı açılmadan kanala paylaşım YOK; açılın
   assert.equal(r.kanal, "açık"); assert.match(r.bekleme, /Venom'a ulaşılamadı — iş Venom'dan geçmeden yapılmaz \(kural 109\)/);
   t.env.VENOM = { isKapisi: async () => ({ izin: true }) }; // eski kodla duran Venom "olur" dese de (kitap baskısı yok) paylaşılmaz
   const r2 = await t.tur(T0 + 8 * 3600);
-  assert.match(r2.bekleme, /Venom kitabın bu baskısını \(2026-12-28\.2\) okumadan cevap verdi — sayılmaz/); assert.equal(gidenler(t.g, KANAL).length, 0);
+  assert.match(r2.bekleme, /Venom kitabın bu baskısını \(2026-12-28\.3\) okumadan cevap verdi — sayılmaz/); assert.equal(gidenler(t.g, KANAL).length, 0);
   assert.equal(gidenler(t.g, KANAL).length, 0);
   assert.ok((await t.defter()).some((x) => /YAPILMADI \(kanal_paylasimi\): Venom'a ulaşılamadı/.test(x)));
 });
 
 test("KANAL (açıkken): Venom onaylarsa günde hedef kadar, 09:00–21:00, en az 60 dk arayla, her model bir kez; yazı kurallı; deftere neden + kural yazılır", async () => {
   const sorular = [];
-  const venom = { isKapisi: async (g) => { sorular.push(g); return g.kod === "3799" ? { izin: false, kitap: "2026-12-28.2", neden: "deneme: durduruldu" } : { izin: true, kitap: "2026-12-28.2" }; }, sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
+  const venom = { isKapisi: async (g) => { sorular.push(g); return g.kod === "3799" ? { izin: false, kitap: "2026-12-28.3", neden: "deneme: durduruldu" } : { izin: true, kitap: "2026-12-28.3" }; }, sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
   const t = ortam({ venom, kv: { "duzen:kanal": { acik: true, hedef: 2 } } });
   await t.kur();
   t.foto(KAMIL, "3701 siyah kırmızı 38-44", { foto: "FA", date: T0 - 300 });
@@ -406,7 +406,7 @@ test("KANAL (açıkken): Venom onaylarsa günde hedef kadar, 09:00–21:00, en a
   assert.deepEqual([k[0].metod, k[0].photo, k[0].caption], ["sendPhoto", "FA", YAZI_3701]); assert.deepEqual(k[0].reply_markup, DUGME("3701"));
   assert.equal(gidenler(t.g, PATRON.id).length, 0); // kanal açıkken Patron'a ön gösterim / onay isteği GİTMEZ
   assert.deepEqual(sorular[0], { kod: "3701", yazi: YAZI_3701, dugmeler: ["💬 Order on WhatsApp → https://wa.me/905362390091?text=Hello%20%2F%20Bonjour%2C%203701%20%3F", "🌐 Website → https://wearvolonte.com"], kaynak: "grup", hedef: "t.me/volonte_official", medya: 1, bugun: 0, sonPaylasim: 0, bot: "kemal", is: "kanal_paylasimi" });
-  assert.ok((await t.defter()).includes("3701 kanala paylaşıldı (t.me/volonte_official, 1 medya, bugün 1.) — neden: gruptan kodlu geldi, Venom onayladı — kural 113, 114, 116, 117, 125 (kitap 2026-12-28.2)"));
+  assert.ok((await t.defter()).includes("3701 kanala paylaşıldı (t.me/volonte_official, 1 medya, bugün 1.) — neden: gruptan kodlu geldi, Venom onayladı — kural 113, 114, 116, 117, 125 (kitap 2026-12-28.3)"));
   const paylasim = () => gidenler(t.g, KANAL).filter((x) => x.metod !== "sendMessage"); // albümün düğmeli kısa satırı ayrı mesajdır; paylaşım sayılmaz
   for (const dk of [1, 30, 59]) await t.tur(T0 + dk * 60);
   assert.equal(gidenler(t.g, KANAL).length, 1); // 60 dk dolmadan ikinci paylaşım yok
@@ -432,7 +432,7 @@ test("KANAL (açıkken): Venom onaylarsa günde hedef kadar, 09:00–21:00, en a
 });
 
 test("KANAL: gönderim yarıda kalmışsa aynı model İKİNCİ KEZ gitmez (paylaşılmış sayılır, Venom'a bildirilir); Telegram reddederse Venom'a sorun yazılır", async () => {
-  const venom = { isKapisi: async () => ({ izin: true, kitap: "2026-12-28.2" }), sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
+  const venom = { isKapisi: async () => ({ izin: true, kitap: "2026-12-28.3" }), sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
   const t = ortam({ venom, kv: { "duzen:kanal": { acik: true } } });
   await t.kur();
   t.foto(KAMIL, "3701 siyah 38-44", { foto: "FA" });

@@ -1,6 +1,6 @@
 # KURALLAR-PATRON.md — TEK KURAL KİTABI
 
-Sürüm: 2026-12-28.2
+Sürüm: 2026-12-28.3
 
 Bu kitap Patron'un kalıcı kurallarıdır. Bütün botlar (Venom, Sami, Kemal, Selin, Pelin, Nora ve sonradan gelecek her bot) kurallarını SADECE buradan okur: her bot ORTAK bölümünü, kendi bölümünü, PARA SINIRLARI ve KORUNAN AKIŞLAR bölümünü okur, YENİ DÜZEN bölümünü ve İŞ TABLOSU'nu okur.
 Claude Code her yeni işe başlamadan önce bu kitabı ve `DERSLER.md` dosyasını okur. Her raporun son satırı:
@@ -171,7 +171,7 @@ Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satır
 123. Bot anahtarları sadece Cloudflare'de gizli olarak durur; hiçbir dosyaya, GitHub'a ya da rapora yazılmaz.
 124. Black Rose mağaza köprüsü açık kalır ama verisi sadece ayrı ve salt-okunur arşive yazılır; botların stoğuna, raporlarına ve kararlarına karışmaz. Vegawin'e hiçbir şey yazılmaz.
 125. Her kanal paylaşımının altında iki düğme vardır: "💬 Order on WhatsApp" (sipariş hattının wa.me bağlantısı) ve "🌐 Website" (wearvolonte.com). Albüme düğme konamadığı için albümün hemen altına düğmeli tek kısa satır atılır. Instagram düğmesi yoktur; hesap adı değişince Patron onayıyla eklenir. Başka düğme ya da bağlantı eklenmez.
-BEKLEYEN İŞ (28 Aralık 2026, Patron): Kemal'in Venom bağlantısı GEÇİCİ olarak kaldırıldı (Venom'un yeni anahtarı henüz gelmedi). Venom yeni anahtarıyla uyanınca Kemal yeniden Venom'a bağlanır. Kural aynen geçerli: her paylaşım Venom'dan geçer (kural 109); Venom bağlanana kadar Kemal kanala paylaşım YAPAMAZ.
+BEKLEYEN İŞ — KAPANDI (28 Aralık 2026, Patron kararı): Venom yeni anahtarıyla uyandı ve Kemal yeniden Venom'a bağlandı. Kural aynen geçerli: her paylaşım Venom'dan geçer (kural 109); Venom cevap vermezse Kemal kanala paylaşım yapamaz.
 
 ## İŞ TABLOSU
 Botlar bu tabloyu kodla okur (kural 106). Her satır: iş | bot | AÇIK ya da KAPALI | dayandığı kurallar | kim karar verir (rutin: bot kuralı okuyup yapar; venom: Venom'un kapısından geçer; patron: Patron'un kararı gerekir).

@@ -29,7 +29,7 @@ const defter = (env) => env.stok.filter((x) => x.yol === "/isd-yaz").flatMap((x)
 const kuyruk = (env) => env.stok.filter((x) => x.yol === "/kuyruk-ekle").map((x) => x.govde.kayit);
 
 test("KİTAP 28 Aralık baskısı: YENİ DÜZEN 101–125 ve İŞ TABLOSU var; her bot bunları da okur", () => {
-  assert.equal(kitapSurumu(kitap), "2026-12-28.2");
+  assert.equal(kitapSurumu(kitap), "2026-12-28.3");
   assert.equal(kuralSayisi(kitap), 125);
   assert.match(kuralMetni(kitap, 104), /hiçbir bot SOLD OUT yapmaz, model silmez/);
   assert.match(kuralMetni(kitap, 117), /✦ VOLONTE ROSE ✦ · KOD/); assert.match(kuralMetni(kitap, 117), /Renk sadece Kamil yazdıysa eklenir/);
@@ -52,7 +52,7 @@ test("KİTAP 28 Aralık baskısı: YENİ DÜZEN 101–125 ve İŞ TABLOSU var; h
 test("OKUMADAN İŞ YOK — kitapKesin: sadece ortak kayıttan okur; boş, bozuk, sürümü tutmayan kitap ya da okunamayan ders defteri = iş yok (gömülü kopyaya DÜŞMEZ)", async () => {
   kitapBellegiSil();
   const iyi = await kitapKesin(ortam(), T0);
-  assert.equal(iyi.ok, true); assert.equal(iyi.surum, "2026-12-28.2"); assert.equal(iyi.kural, 125); assert.ok(iyi.dersSayisi >= 82);
+  assert.equal(iyi.ok, true); assert.equal(iyi.surum, "2026-12-28.3"); assert.equal(iyi.kural, 125); assert.ok(iyi.dersSayisi >= 82);
   const bozuklar = [
     [{ "kitap:metin": null }, /kitap kayıtta yok/],
     [{ "kitap:metin": "bozuk kayıt" }, /kitap bozuk/],
@@ -92,7 +92,7 @@ test("İŞ KAPISI: tablodaki açık iş geçer (kurallarıyla); kapalı iş, tab
   assert.deepEqual([eski.izin, eski.zorlama], [true, false]);
   const env = ortam();
   const p = await isKurali(env, "kemal", "kanal_paylasimi", T0);
-  assert.deepEqual([p.izin, p.zorlama, p.karar, p.surum], [true, true, "venom", "2026-12-28.2"]);
+  assert.deepEqual([p.izin, p.zorlama, p.karar, p.surum], [true, true, "venom", "2026-12-28.3"]);
   assert.deepEqual(p.kurallar, [113, 114, 116, 117, 125]);
   assert.match(p.kuralYazisi[3], /Alt yazı kalıbı/); assert.match(p.kuralYazisi[4], /iki düğme/);
   const dene = async (bot, is) => { const r = await isKurali(env, bot, is, T0); return [r.izin, r.sebep]; };
@@ -149,9 +149,9 @@ test("VENOM KAPISI: 'venom' işi Venom onaylamadan yapılmaz; Venom yoksa / ceva
   assert.deepEqual([yok.izin, yok.sebep], [false, "venom_yok"]);
   const patla = await venomKapisi(ortam({ venom: venom("patla") }), "kemal", "kanal_paylasimi", { kod: "3701" }, T0);
   assert.deepEqual([patla.izin, patla.sebep], [false, "venom_yok"]);
-  const S = "2026-12-28.2";
+  const S = "2026-12-28.3";
   const eskiVenom = await venomKapisi(ortam({ venom: venom({ izin: true }) }), "kemal", "kanal_paylasimi", { kod: "3701" }, T0); // eski kodla duran Venom "olur" dese de sayılmaz
-  assert.deepEqual([eskiVenom.izin, eskiVenom.sebep], [false, "venom_yok"]); assert.match(eskiVenom.neden, /kitabın bu baskısını \(2026-12-28\.2\) okumadan/);
+  assert.deepEqual([eskiVenom.izin, eskiVenom.sebep], [false, "venom_yok"]); assert.match(eskiVenom.neden, /kitabın bu baskısını \(2026-12-28\.3\) okumadan/);
   const baskaBaski = await venomKapisi(ortam({ venom: venom({ izin: true, kitap: "2026-11-17.8" }) }), "kemal", "kanal_paylasimi", { kod: "3701" }, T0);
   assert.equal(baskaBaski.izin, false);
   const hayir = await venomKapisi(ortam({ venom: venom({ izin: false, kitap: S, neden: "son satır yok", sorunlar: ["son satır yok"] }) }), "kemal", "kanal_paylasimi", { kod: "3701", yazi: "x" }, T0);
@@ -175,7 +175,7 @@ test("TEK DEFTER (kural 107): yapılan iş 'ne — neden — hangi kural (kitap 
   const env = ortam();
   const kapi = await isKurali(env, "kemal", "kanal_paylasimi", T0);
   await defterKural(env, "kemal", "3701 kanala paylaşıldı (mesaj 12)", { kod: "3701", neden: "Kamil gruba koduyla attı, Venom onayladı", kapi });
-  assert.equal(defter(env)[0], "3701 kanala paylaşıldı (mesaj 12) — neden: Kamil gruba koduyla attı, Venom onayladı — kural 113, 114, 116, 117, 125 (kitap 2026-12-28.2)");
+  assert.equal(defter(env)[0], "3701 kanala paylaşıldı (mesaj 12) — neden: Kamil gruba koduyla attı, Venom onayladı — kural 113, 114, 116, 117, 125 (kitap 2026-12-28.3)");
   assert.ok(defter(env)[0].length <= 300); // defter satırı kesilmeden sığar
   kitapBellegiSil();
 });
