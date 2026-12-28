@@ -278,28 +278,28 @@ test("webhook: gizli anahtar yanlışsa 401; aynı güncelleme iki kez gelirse b
   assert.equal(o.claude.length, 1);
 });
 
-test("harcama (4 Kasım): her Claude cevabı kaydedilir; %80'de bir kez uyarı; tavan dolunca sohbet durur (Claude çağrılmaz); 13 Kasım (kural 74): tavan kitaptaki tablodan (70 $)", async () => {
+test("harcama (4 Kasım): her Claude cevabı kaydedilir; %80'de bir kez uyarı; tavan dolunca sohbet durur (Claude çağrılmaz); 13 Kasım (kural 74): tavan kitaptaki tablodan (28 Aralık: 30 $)", async () => {
   const o = ortam();
   const { venomHarcanan, venomSinir, VENOM_SINIR_VARSAYILAN } = await import("./venom-bot.js");
-  assert.equal(VENOM_SINIR_VARSAYILAN, 70);
-  assert.equal(await venomSinir(o.env), 70);
-  o.depo.set("venom:bot:sinir", "30"); // eski kayıt artık kullanılmaz: tek tablo kitap
-  assert.equal(await venomSinir(o.env), 70);
+  assert.equal(VENOM_SINIR_VARSAYILAN, 30);
+  assert.equal(await venomSinir(o.env), 30);
+  o.depo.set("venom:bot:sinir", "55"); // eski kayıt artık kullanılmaz: tek tablo kitap
+  assert.equal(await venomSinir(o.env), 30);
   await yazi(o, PATRON, "merhaba");
   const h1 = await venomHarcanan(o.env, Math.floor(Date.now() / 1000));
   assert.ok(h1 > 0 && h1 < 0.01, String(h1)); // 10 giriş + 5 çıkış token
   const ay = new Date((Math.floor(Date.now() / 1000) + 3 * 3600) * 1000).toISOString().slice(0, 7);
-  o.depo.set(`venom-harcama:${ay}`, "56.5");
+  o.depo.set(`venom-harcama:${ay}`, "24.5");
   await yazi(o, PATRON, "devam");
-  assert.ok(patronaGiden(o).some((x) => /Venom bu ay 56,50 \$ yapay zekâ harcadı \(aylık sınır 70 \$, %80\)/.test(x.govde.text)));
+  assert.ok(patronaGiden(o).some((x) => /Venom bu ay 24,50 \$ yapay zekâ harcadı \(aylık sınır 30 \$, %80\)/.test(x.govde.text)));
   await yazi(o, PATRON, "bir daha");
   assert.equal(patronaGiden(o).filter((x) => /%80/.test(x.govde.text)).length, 1); // bir kez
-  o.depo.set(`venom-harcama:${ay}`, "70");
+  o.depo.set(`venom-harcama:${ay}`, "30");
   const n = o.claude.length;
   await yazi(o, PATRON, "3557 için yorum yap"); // (9 Kasım: "stok 3557" ücretsiz model kartıdır, sınırdan etkilenmez)
   assert.equal(o.claude.length, n);
-  assert.match(patronaGiden(o).at(-1).govde.text, /Venom yapay zekâ sınırı \(70 \$\) doldu/);
-  o.depo.set(`venom-harcama:${ay}`, "49");
+  assert.match(patronaGiden(o).at(-1).govde.text, /Venom yapay zekâ sınırı \(30 \$\) doldu/);
+  o.depo.set(`venom-harcama:${ay}`, "19");
   await yazi(o, PATRON, "3557 için yorum yap");
   assert.equal(o.claude.length, n + 1);
 });
@@ -1494,7 +1494,7 @@ test("/rol Janet fiyat: Sami listelerinde rol değişir (fabrikadan çıkar, sad
   assert.match(await v.rolDegistir(o.env, "Yok", "fiyat", 100), /listelerinde yok/);
 });
 
-test("para (13 Kasım, kural 74): sınırlar kitaptaki TEK tablodan — bot başına günlük + aylık sayaç, model sayımı; Kemal 20 $/ay, Selin 10 $/ay dolunca o botun yapay zekâsı durur; deneme bütçeye yazılmaz; %80'de Venom Patron'a TEK satır (ayda bir, gece yazmaz); 3 kat alarmı", async () => {
+test("para (13 Kasım, kural 74): sınırlar kitaptaki TEK tablodan — bot başına günlük + aylık sayaç, model sayımı; Kemal 15 $/ay, Selin 10 $/ay dolunca o botun yapay zekâsı durur; deneme bütçeye yazılmaz; %80'de Venom Patron'a TEK satır (ayda bir, gece yazmaz); 3 kat alarmı", async () => {
   const o = ortam();
   const H = await import("./harcama.js");
   const v = await import("./venom-bot.js");
@@ -1519,17 +1519,17 @@ test("para (13 Kasım, kural 74): sınırlar kitaptaki TEK tablodan — bot baş
   await v.paraAlarmi(o.env, t + 200);
   let m = patronaGiden(o).map((x) => x.govde.text);
   assert.ok(m.some((x) => /Kemal bugün olağanın 3 katından fazla harcadı: 1,60 \$/.test(x)));
-  assert.ok(!m.some((x) => /%80|tavan/.test(x))); // 1,60 / 20 $ — uyarı yok
-  // aylık %80: Kemal 16 $ → Patron'a tek satır, ayda bir kez
-  o.depo.set("harcama-ay:kemal:2026-11", String(16_100_000));
+  assert.ok(!m.some((x) => /%80|tavan/.test(x))); // 1,60 / 15 $ — uyarı yok
+  // aylık %80: Kemal 12 $ → Patron'a tek satır, ayda bir kez
+  o.depo.set("harcama-ay:kemal:2026-11", String(12_100_000));
   await v.paraAlarmi(o.env, t + 300);
   m = patronaGiden(o).map((x) => x.govde.text);
-  assert.equal(m.filter((x) => x === "⚠️ Kemal bu ay sınırının %80'ine geldi: 16,10 $ / 20 $.").length, 1);
+  assert.equal(m.filter((x) => x === "⚠️ Kemal bu ay sınırının %80'ine geldi: 12,10 $ / 15 $.").length, 1);
   await v.paraAlarmi(o.env, t + 400);
   assert.equal(patronaGiden(o).filter((x) => /sınırının %80/.test(x.govde.text)).length, 1); // bir kez
   assert.equal(await H.sinirAsildiMi(e, t + 410), false);
   // sınır doldu → o botun yapay zekâsı durur; Selin'in kendi sınırı (10 $) ayrı
-  o.depo.set("harcama-ay:kemal:2026-11", String(20_000_000));
+  o.depo.set("harcama-ay:kemal:2026-11", String(15_000_000));
   assert.equal(await H.sinirAsildiMi(e, t + 500), true);
   const es = { ...o.env, BOT_ADI: "selin" };
   o.depo.set("harcama-ay:selin:2026-11", String(8_500_000));
@@ -3152,11 +3152,11 @@ test("18 Kasım (Patron, KURAL 98) VENOM GENEL KAPISI: rutin iş → Venom kendi
 test("18 Kasım: %80 harcama uyarısı arka plan işinden tetiklenince de Patron'a gider (kritik etiketli); gidemediyse işaret konmaz", async () => {
   const o = ortam();
   const v = await import("./venom-bot.js");
-  o.depo.set("venom-harcama:2026-11", "56.5"); // sınır 70 $ → %80 = 56 $ (işaret henüz konmamış)
+  o.depo.set("venom-harcama:2026-11", "24.5"); // sınır 30 $ → %80 = 24 $ (işaret henüz konmamış)
   o.cevaplar.push({ text: "DURUM: COZULEMEDI\nKART:\n🧩 x\nSorun ne idi: a\nNe buldum: b\nNe düzelttim: c\nOnayınız gereken: yok" });
   const a = await v.sorunArastir(o.env, { id: "d", tur: "genel", konu: "deneme", acildi: ist(17, 10) }, ist(17, 10), { kuru: true });
   assert.ok(a.usd > 0);
-  const uyari = patronaGiden(o).filter((x) => /Venom bu ay .* yapay zekâ harcadı \(aylık sınır 70 \$, %80\)/.test(x.govde.text));
+  const uyari = patronaGiden(o).filter((x) => /Venom bu ay .* yapay zekâ harcadı \(aylık sınır 30 \$, %80\)/.test(x.govde.text));
   assert.equal(uyari.length, 1);
   assert.equal(o.depo.get("venom:bot:uyari:2026-11"), "1");
 });

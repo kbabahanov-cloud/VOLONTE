@@ -1,6 +1,6 @@
 # KURALLAR-PATRON.md — TEK KURAL KİTABI
 
-Sürüm: 2026-12-28.3
+Sürüm: 2026-12-28.4
 
 Bu kitap Patron'un kalıcı kurallarıdır. Bütün botlar (Venom, Sami, Kemal, Selin, Pelin, Nora ve sonradan gelecek her bot) kurallarını SADECE buradan okur: her bot ORTAK bölümünü, kendi bölümünü, PARA SINIRLARI ve KORUNAN AKIŞLAR bölümünü okur, YENİ DÜZEN bölümünü ve İŞ TABLOSU'nu okur.
 Claude Code her yeni işe başlamadan önce bu kitabı ve `DERSLER.md` dosyasını okur. Her raporun son satırı:
@@ -114,7 +114,7 @@ Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satır
 73. Nora senaryoda kıyafetin rengini, desenini ve kesimini değiştirmez, fiyat yazmaz.
 
 ## PARA SINIRLARI
-74. Yapay zekâ ve üretim harcama sınırları: Venom 70 $/ay · Kemal 20 $/ay · Selin 10 $/ay · Sami 5 $/ay · Pelin 10 $/gün ve 100 $/ay; bir bot sınırının %80'ine gelince Venom Patron'a tek satır yazar.
+74. Yapay zekâ ve üretim harcama sınırları: Venom 30 $/ay · Kemal 15 $/ay · Selin 10 $/ay · Sami 5 $/ay · Pelin 10 $/gün ve 100 $/ay; bir bot sınırının %80'ine gelince ve yapay zekâ hesabının bakiyesi azalınca Venom Patron'a tek satır yazar.
 
 ## KORUNAN AKIŞLAR
 75. Eksik listesi MARKA BAZINDA ayrı kalır: VOLONTE kontrol kartı Hemra / Aziz'e, Black Rose kontrol kartı Merdan'a gider; sadece rapordaki SAYIM birleşik olur. Sami ve kayıt her modelin markasını Vegawin'den okur ve yazar; "marka bilinmiyor" olamaz. Sayım birleşir, iş akışı birleşmez.
@@ -154,17 +154,17 @@ Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satır
 106. OKUMADAN İŞ YOK: her bot her işten önce kitabı ve o işin kuralını (İŞ TABLOSU) okur; kitap okunamıyorsa, iş tabloda yoksa ya da tabloda KAPALI yazıyorsa bot işi yapmaz, deftere yazar ve Venom'a bildirir.
 107. TEK DEFTER: bütün botlar tek deftere yazar: ne yaptı, neden yaptı, hangi kurala dayandı.
 108. DERS DEFTERİ: her hata DERSLER.md'ye yazılır (tarih, hata, kök sebep, kalıcı kural); botlar işe başlamadan ders defterini okur, okuyamıyorsa işe başlamaz.
-109. VENOM KAPISI: Kemal ve Selin'in her işi Venom'dan geçer; Venom her şeyi bilir. Kurala uyan rutin işi Venom kurala göre kendisi onaylar ve deftere yazar; Patron'a sadece gerçek karar gelir (para, silme, fabrika siparişi, kural değişikliği).
+109. VENOM KAPISI: Kemal ve Selin'in her işi Venom'dan geçer; Venom her şeyi bilir. Kurala uyan rutin işi Venom kurala göre kendisi onaylar ve deftere yazar; Patron'a sadece gerçek karar gelir (para, silme, fabrika siparişi, kural değişikliği). Paylaşım onayı (Patron, 28 Aralık 2026 gece): Venom alt yazıyı denetler ve düğmeli onay kartını Kamil'e götürür; Kamil "Onay" deyince Kemal kanala, Selin siteye koyar. Paylaşım onayı Patron'a gitmez; Hemra'ya ve Merdan'a hiçbir onay ya da mesaj gitmez.
 110. VENOM ÖNCE ARAŞTIRIR: sorun çıkınca Venom önce kitaba ve deftere bakar, kendisi çözer; çözemezse Patron'a tek mesajla gelir: "sorun ne, ne denedim, önerim ne". Kitapta olmayan konuda uydurmaz: "kitapta yok, Patron'a soruyorum" der.
 111. ÇELİŞKİ KONTROLÜ: yeni talimat eski kuralla çelişirse bot uygulamaz, Venom'a bildirir; Venom Patron'a sorar: "çelişki var: eski kural … / yeni talimat …".
 112. Kamil'le ilgili sorular Kamil'e gider, Patron'a değil.
 113. Kemal'in hedefi sadece t.me/volonte_official kanalıdır (VOLONTE ROSE); Kemal başka hiçbir kanala paylaşım yapmaz.
-114. Kemal'in kaynağı sadece "VOLONTE Yeni Modeller" grubudur: Kamil yeni model fotoğraflarını koduyla gruba atar, Kemal alt yazıyı yazar, Venom onaylar (kurala uyuyorsa kendisi), paylaşım kanala gider. Eski VOLONTE ya da Black Rose fotoğrafı asla paylaşılmaz. Müşteri bu grubu görmez.
+114. Kemal'in kaynağı sadece "VOLONTE Yeni Modeller" grubudur: Kamil yeni model fotoğraflarını koduyla gruba atar, Kemal alt yazıyı yazar, Venom denetler ve onay kartını Kamil'e götürür, Kamil onaylayınca paylaşım kanala gider. Eski VOLONTE ya da Black Rose fotoğrafı asla paylaşılmaz. Müşteri bu grubu görmez.
 115. Kodsuz fotoğraf gelirse Kemal Patron'a değil, grupta Kamil'e sorar; kod gelmeden paylaşmaz.
 116. Kanal paylaşımı 09:00–21:00 arasındadır; şimdilik günde 4–5 model paylaşılır (üst sınır 12); iki paylaşım arası en az 60 dakikadır; bütün modeller paylaşılmadan aynı model tekrar paylaşılmaz.
-117. Alt yazı kalıbı (Patron, 28 Aralık 2026): ilk satır "✦ VOLONTE ROSE ✦ · KOD"; sonra üç kısa satır: "EN · Sizes BEDEN · Wholesale", "FR · Tailles BEDEN · Vente en gros", "RU · Размеры BEDEN · Опт". Renk sadece Kamil yazdıysa eklenir (her dil satırında bedenden önce); yazmadıysa alt yazıda renk yoktur, renk uydurulmaz. Abartı yok ("en ucuz", "garanti", "son fırsat" yazılmaz); büyük harfle bağırma yok; en fazla 3 emoji; başka marka adı yok; fiyat yok. Sipariş bağlantısı yazıda değil düğmededir (kural 125).
+117. Alt yazı (Patron, 28 Aralık 2026 gece): Kemal fotoğrafı okur (Venom ile aynı beyin), rengi ve parçayı (ceket takım, elbise vb.) fotoğraftan çıkarır ve renk uyumunu anlatan kısa, şık bir cümle yazar. Düzen: ilk satır "✦ VOLONTE ROSE ✦ · KOD"; sonra her dil için (EN, FR, RU) bir cümle ve altında beden satırı: "Sizes BEDEN · Wholesale", "Tailles BEDEN · Vente en gros", "Размеры BEDEN · Опт". Kod ve beden mutlaka bulunur ve Kamil'in yazısından alınır; kod, beden ve sıra denetimi yapay zekâsız yapılır; aynı fotoğraf iki kez okutulmaz. Kumaş yazılmaz. Fiyat yok; abartı yok ("en ucuz", "garanti", "son fırsat" yazılmaz); büyük harfle bağırma yok; en fazla 3 emoji; başka marka adı yok. Eksik ya da şüpheli bilgi uydurulmaz: grupta Kamil'e sorulur, o model bekler, sıradakine geçilir; Kamil rengi kendisi yazdıysa o renk kullanılır. Fotoğraf okunamazsa kısa kalıp yazılır: "EN · Sizes BEDEN · Wholesale", "FR · Tailles BEDEN · Vente en gros", "RU · Размеры BEDEN · Опт" (renk sadece Kamil yazdıysa eklenir). Sipariş bağlantısı yazıda değil düğmededir (kural 125); site düğmesi site hazır olunca konur, önce çıkan paylaşımlara sonradan eklenir.
 118. Sitedeki eski VOLONTE ve Black Rose fotoğraf ve videoları silinmez, gizlenir; önce tam yedek alınır ve listesi kaydedilir (geri açılabilir). Ana sayfada "New collection coming soon / Nouvelle collection bientôt" yazar.
-119. Selin yeni modelleri aynı gruptan koduyla alır ve siteye koyar (Venom'dan geçerek). Sitedeki iletişim bilgisi sipariş hattının wa.me bağlantısı ve t.me/volonte_official'dır; eski kanal linki sitede bulunmaz.
+119. Selin onaylanan yeni modelleri siteye koyar (Venom'dan geçerek): Kamil'in onayladığı model kanala çıkınca siteye de girer. Site yazısı için ayrı yapay zekâ yoktur: Kemal'in yazdığı ve onaylanan alt yazı aynen kullanılır; Telegram'a özel kısımlar (düğmeler, kanal linki, etiketler) site yazısına girmez; kod, renk ve beden sitede kendi yerlerinde görünür. Kanalda bir yazı sonradan düzeltilirse sitede de düzelir. Sitedeki iletişim bilgisi sipariş hattının wa.me bağlantısı ve t.me/volonte_official'dır; eski kanal linki sitede bulunmaz.
 120. Venom Kemal'i ve Selin'i yönetir ve sabah tek kısa rapor yazar: dün paylaşılan model sayısı, kanal abone sayısı, sorun var mı.
 121. Ofis ekranı sadece izleme içindir; ofisten botlara iş ya da mesaj verilmez.
 122. Venom, Kemal ve Selin'in toplam yapay zekâ harcaması günde 3 $'ı geçerse botlar yapay zekâ işini durdurur ve Venom Patron'a sorar.
@@ -185,6 +185,7 @@ Botlar bu tabloyu kodla okur (kural 106). Her satır: iş | bot | AÇIK ya da KA
 - patron_sohbeti | venom | AÇIK | 8, 11, 110 | rutin
 - sorun_arastirma | venom | AÇIK | 110 | rutin
 - kamile_soru | venom | AÇIK | 112 | rutin
+- onay_karti | venom | AÇIK | 109, 112 | rutin
 - kural_onerisi | venom | AÇIK | 105, 111 | patron
 - harcama_uyarisi | venom | AÇIK | 122 | rutin
 - sold_out | hepsi | KAPALI | 104 | patron

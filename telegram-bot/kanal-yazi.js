@@ -102,9 +102,24 @@ export function grupYazisiCoz(metin) {
   return { kod, kodlar, renkler, bedenler, eksik, bilinmeyen, renkIsaretli };
 }
 
-// Kanal alt yazısı (kural 117; Patron'un 28 Aralık kalıbı): kısa, fiyat yok, başka marka yok. Kod ve beden şart; renk varsa eklenir.
+// Kanal alt yazısı (kural 117). İki biçim:
+//  • cumle verilmişse (Patron, 28 Aralık gece — Kemal fotoğraftan okudu): ilk satır marka + kod; sonra her dil için bir cümle
+//    (parça + renk uyumu) ve altında beden satırı. Kod ve beden Kamil'in yazısından gelir; yapay zekâ onlara dokunmaz.
+//  • cumle yoksa (fotoğraf okunamadı / yapay zekâ kapalı): eski kısa kalıp; renk sadece Kamil yazdıysa eklenir.
 const basHarf = (y) => (y ? y.charAt(0).toLocaleUpperCase("ru") + y.slice(1) : y);
-export function altYaziGrup({ kod, renkler, bedenler }, { siparisSatiri = SIPARIS_SATIRI_VAR } = {}) {
+export const CUMLE_EN_FAZLA = 160;
+export function altYaziGrup({ kod, renkler, bedenler, cumle }, { siparisSatiri = SIPARIS_SATIRI_VAR } = {}) {
+  if (cumle) {
+    const c = { en: String(cumle.en || "").trim(), fr: String(cumle.fr || "").trim(), ru: String(cumle.ru || "").trim() };
+    if (!kod || !bedenler || !c.en || !c.fr || !c.ru) return null;
+    return [
+      `✦ ${MARKA} ✦ · ${kod}`, "",
+      `EN · ${c.en}`, `Sizes ${bedenler} · Wholesale`, "",
+      `FR · ${c.fr}`, `Tailles ${bedenler} · Vente en gros`, "",
+      `RU · ${c.ru}`, `Размеры ${bedenler} · Опт`,
+      ...(siparisSatiri ? [SIPARIS_SATIRI] : []),
+    ].join("\n");
+  }
   const r = (renkler || []).map((x) => (typeof x === "string" ? renkCevir(x) : x));
   if (!kod || !bedenler || r.some((x) => !x)) return null;
   const renk = (dil) => (r.length ? `${basHarf(r.map((x) => x[dil]).join(", "))} · ` : "");
@@ -116,18 +131,27 @@ export function altYaziGrup({ kod, renkler, bedenler }, { siparisSatiri = SIPARI
     ...(siparisSatiri ? [SIPARIS_SATIRI] : []),
   ].join("\n");
 }
+// Modelin kaydından alt yazı (Kemal yazar, Venom AYNI kayıttan yeniden kurup karşılaştırır): fotoğraftan okunan cümle varsa onunla.
+export const modelYazisi = (m) => (m && m.okuma && m.okuma.cumle
+  ? altYaziGrup({ kod: m.kod, bedenler: m.bedenler, cumle: m.okuma.cumle })
+  : altYaziGrup({ kod: m && m.kod, renkler: ((m && m.renkler) || []).map(renkCevir), bedenler: m && m.bedenler }));
+// Sitede renk kendi yerinde görünür: Kamil yazdıysa onun rengi, yazmadıysa fotoğraftan okunan renk. [{ en, fr, ru }]
+export const modelRenkleri = (m) => { const k = ((m && m.renkler) || []).map(renkCevir).filter(Boolean); return k.length ? k : ((m && m.okuma && m.okuma.renkler) || []); };
+// Yazının kısa özeti: Kamil'in onayladığı yazı ile kanala giden yazının AYNI olduğu bununla denetlenir.
+export function yaziOzeti(s) { let h = 5381, g = 52711; const t = String(s || ""); for (let i = 0; i < t.length; i++) { const k = t.charCodeAt(i); h = ((h * 33) ^ k) >>> 0; g = ((g * 33) ^ k) >>> 0; g = (g + h) >>> 0; } return h.toString(36) + g.toString(36); }
 // Düğmeler (eski Kemal'in tarzı: üstte sipariş, altta site; WhatsApp model koduyla hazır yazıyla açılır). Instagram düğmesi YOK (Patron onayına kadar).
 export const hazirYazi = (kod) => `Hello / Bonjour, ${kod} ?`;
 export const DUGME_SIPARIS = "💬 Order on WhatsApp", DUGME_SITE = "🌐 Website";
-export const kanalDugmeleri = (kod) => ({ inline_keyboard: [[{ text: DUGME_SIPARIS, url: kod ? `${SIPARIS_WA}?text=${encodeURIComponent(hazirYazi(kod))}` : SIPARIS_WA }], [{ text: DUGME_SITE, url: SITE_ADRESI }]] });
+// site: false → sadece sipariş düğmesi (Patron, 28 Aralık gece: "Website düğmesi site hazır olunca konsun, sonradan eklensin").
+export const kanalDugmeleri = (kod, { site = true } = {}) => ({ inline_keyboard: [[{ text: DUGME_SIPARIS, url: kod ? `${SIPARIS_WA}?text=${encodeURIComponent(hazirYazi(kod))}` : SIPARIS_WA }], ...(site ? [[{ text: DUGME_SITE, url: SITE_ADRESI }]] : [])] });
 export const albumNotu = (kod) => `<b>Order ${String(kod).replace(/\D/g, "")}</b>`; // albüme düğme konamaz: albümün hemen altına düğmeli tek kısa satır
-// Düğme denetimi: tam bu iki düğme, tam bu iki adres; başka bağlantı (Instagram dahil) yok.
-export function dugmeDenetimi(d) {
-  const l = ((d && d.inline_keyboard) || []).flat(), sorunlar = [];
-  if (l.length !== 2) sorunlar.push(`düğme sayısı 2 değil (${l.length})`);
+// Düğme denetimi: sipariş düğmesi her zaman; site düğmesi site hazırsa şart, hazır değilse YOK. Başka bağlantı (Instagram dahil) yok.
+export function dugmeDenetimi(d, { site = true } = {}) {
+  const l = ((d && d.inline_keyboard) || []).flat(), sorunlar = [], n = site ? 2 : 1;
+  if (l.length !== n) sorunlar.push(`düğme sayısı ${n} değil (${l.length})`);
   const [a, b] = l;
   if (!a || a.text !== DUGME_SIPARIS || !(a.url === SIPARIS_WA || String(a.url).startsWith(`${SIPARIS_WA}?text=`))) sorunlar.push("sipariş düğmesi kurala uymuyor");
-  if (!b || b.text !== DUGME_SITE || b.url !== SITE_ADRESI) sorunlar.push("site düğmesi kurala uymuyor");
+  if (site && (!b || b.text !== DUGME_SITE || b.url !== SITE_ADRESI)) sorunlar.push("site düğmesi kurala uymuyor");
   return { ok: sorunlar.length === 0, sorunlar };
 }
 
@@ -137,6 +161,13 @@ const ABARTI = [
   /cheapest/i, /lowest price/i, /best price/i, /guarantee/i, /last chance/i, /limited offer/i, /only today/i, /hurry/i, /discount/i, /\bsale\b/i, /\d\s?% ?off/i, /\bfree\b/i,
   /moins cher/i, /meilleur prix/i, /derni[eè]re chance/i, /offre limit[ée]e/i, /\bpromo/i, /\bsoldes?\b/i, /gratuit/i,
   /сам(ый|ая|ое|ые) деш[её]в/i, /дешевле/i, /гарант/i, /последн(ий|яя) шанс/i, /только сегодня/i, /скидк/i, /акци[яи]/i, /распродаж/i, /бесплатн/i,
+];
+// KUMAŞ YAZILMAZ (Patron, 28 Aralık gece): fotoğraftan kumaş bilinemez; kumaş / malzeme adı alt yazıya girmez.
+const KUMAS = [
+  /\b(cotton|silk|linen|wool|woolen|cashmere|polyester|viscose|satin|velvet|chiffon|crepe|crêpe|tweed|denim|leather|suede|lace|knit|knitted|knitwear|jersey|tulle|organza|fabrics?|textile|materials?)\b/i,
+  /(?<![\p{L}])(coton|soie|lin|laine|cachemire|velours|mousseline|cuir|daim|dentelle|maille|tricot|tissus?|matières?|étoffe)(?![\p{L}])/iu,
+  /(?<![\p{L}])(хлоп[оа]?к\p{L}*|хлопков\p{L}*|ш[её]лк\p{L}*|л[её]н|льнян\p{L}*|шерст\p{L}*|кашемир\p{L}*|полиэстер\p{L}*|вискоз\p{L}*|атлас\p{L}*|бархат\p{L}*|шифон\p{L}*|твид\p{L}*|деним\p{L}*|кож[аиу]|кожан\p{L}*|замш\p{L}*|кружев\p{L}*|трикотаж\p{L}*|вязан\p{L}*|ткан[ьи]\p{L}*|материал\p{L}*)(?![\p{L}])/iu,
+  /(?<![\p{L}])(pamuk\p{L}*|ipek\p{L}*|keten|yün\p{L}*|kaşmir|polyester|viskon|saten|kadife|şifon|krep|deri|süet|dantel\p{L}*|triko|kumaş\p{L}*)(?![\p{L}])/iu,
 ];
 const BASKA_MARKA = [/black\s*rose/i, /blackrose/i, /бл[эе]к\s*ро[уз]/i, /volonteroseoffic/i];
 const BUYUK_SERBEST = new Set(["VOLONTE", "ROSE"]);
@@ -162,6 +193,11 @@ export function kanalLint(metin, { kod = null, siparisSatiri = SIPARIS_SATIRI_VA
   if (bagiran.length) sorunlar.push(`büyük harfle yazılmış söz var ("${bagiran[0]}")`);
   if (emojiSayisi(s) > 3) sorunlar.push(`emoji 3'ten fazla (${emojiSayisi(s)})`);
   if (FIYAT.some((k) => k.test(s))) sorunlar.push("fiyat var");
+  for (const k of KUMAS) { const m = k.exec(s); if (m) { sorunlar.push(`kumaş / malzeme adı var ("${m[0]}")`); break; } }
+  if (/#[\p{L}\d_]+/u.test(s)) sorunlar.push("etiket (#) var");
+  if (s.includes("!")) sorunlar.push("ünlem var");
+  const uzun = satirlar.find((x) => /^(EN|FR|RU) · /.test(x) && x.length > CUMLE_EN_FAZLA + 5);
+  if (uzun) sorunlar.push(`cümle çok uzun (${uzun.length} > ${CUMLE_EN_FAZLA})`);
   if (s.length > 1024) sorunlar.push(`yazı çok uzun (${s.length} > 1024)`);
   return { ok: sorunlar.length === 0, sorunlar };
 }
@@ -179,8 +215,20 @@ export function paylasimSirasi(modeller) {
   if (yeni.length) return yeni.sort((a, b) => (a.geldi || 0) - (b.geldi || 0) || String(a.kod).localeCompare(String(b.kod)))[0];
   return l.sort((a, b) => a.son - b.son || String(a.kod).localeCompare(String(b.kod)))[0];
 }
+// BU GECE (Patron, 28 Aralık gece — tek gecelik; bitis geçince KENDİLİĞİNDEN biter): ortak ayarda "gece" kaydı
+// { bas, bitis, aralikSn, sessiz, tavanUsd, bazUsd }. Geçerliyken saat / günlük sayı / 60 dakika kuralı uygulanmaz; iki paylaşım arası
+// aralikSn (3 dk), bildirim sessiz, o gecenin harcama tavanı tavanUsd. 16 saatten uzun ya da süresi geçmiş kayıt sayılmaz.
+export function geceModu(ayar, simdi) {
+  const g = ayar && ayar.gece;
+  if (!g || !(Number(g.bas) <= simdi) || !(Number(g.bitis) > simdi) || Number(g.bitis) - Number(g.bas) > 16 * 3600) return null;
+  return { bas: Number(g.bas), bitis: Number(g.bitis), aralikSn: Math.max(60, Number(g.aralikSn) || 180), sessiz: g.sessiz !== false, tavanUsd: Math.max(0, Number(g.tavanUsd) || 0), bazUsd: Math.max(0, Number(g.bazUsd) || 0) };
+}
+// Harcamanın yazıldığı gün: gece modunda gece yarısından sonraki harcama gecenin BAŞLADIĞI güne yazılır (ertesi günün 3 $'ına karışmaz).
+export const hesapAni = (simdi, gece) => (gece && istGun(simdi) !== istGun(gece.bas) ? gece.bas : simdi);
 // Şimdi paylaşılabilir mi: { izin: true } ya da { izin: false, neden }. hedef: günlük model sayısı (1–12; varsayılan 5).
-export function paylasimZamani({ simdi, bugun = 0, sonPaylasim = 0, hedef = GUNLUK_HEDEF }) {
+// bugun: bugün NORMAL düzende yapılan paylaşım sayısı (gece modunda yapılanlar sayılmaz). gece: geceModu() sonucu.
+export function paylasimZamani({ simdi, bugun = 0, sonPaylasim = 0, hedef = GUNLUK_HEDEF, gece = null }) {
+  if (gece) return sonPaylasim && simdi - sonPaylasim < gece.aralikSn ? { izin: false, neden: `son paylaşımdan beri ${Math.round(gece.aralikSn / 60)} dakika geçmedi` } : { izin: true, gece: true };
   const h = Math.max(1, Math.min(GUNLUK_UST_SINIR, Math.floor(Number(hedef) || GUNLUK_HEDEF)));
   const saat = istSaat(simdi);
   if (saat < SAAT_BAS || saat >= SAAT_BIT) return { izin: false, neden: "saat 09:00–21:00 dışında" };
@@ -189,3 +237,5 @@ export function paylasimZamani({ simdi, bugun = 0, sonPaylasim = 0, hedef = GUNL
   if (sonPaylasim && simdi - sonPaylasim < ARALIK_DK * 60) return { izin: false, neden: `son paylaşımdan beri ${ARALIK_DK} dakika geçmedi` };
   return { izin: true };
 }
+// Bugün NORMAL düzende yapılan paylaşım sayısı (kural 116 sayımı): gece modunda yapılanlar (gece: true) sayılmaz.
+export const bugunNormal = (paylasimlar, simdi) => (paylasimlar || []).filter((p) => !p.gece && istGun(p.zaman) === istGun(simdi)).length;

@@ -1072,7 +1072,7 @@ export async function dugme(env, cq, simdi) {
 
 // ---------- Harcama (4 Kasım, Patron): Venom'un kendi yapay zekâ harcaması kaydedilir; aylık tavan (öneri 30 $) ----------
 // KV "venom-harcama:<ay>" (USD). Tavan KV "venom:bot:sinir" (Patron rakamı söyleyince yazılır); yoksa 30 $. %80'de Patron'a bir kez haber.
-export const VENOM_SINIR_VARSAYILAN = 70; // 17 Kasım (Patron): 50 → 70 $ (elemanlar Venom ile konuşacak); // 13 Kasım (Patron, kural 74): asıl değer kitaptan (botSiniri)
+export const VENOM_SINIR_VARSAYILAN = 30; // 28 Aralık 2026 (Patron): 70 → 30 $; 17 Kasım (Patron): 50 → 70 $ (elemanlar Venom ile konuşacak); // 13 Kasım (Patron, kural 74): asıl değer kitaptan (botSiniri)
 const CLAUDE_FIYAT = { "claude-sonnet-5-5": { giris: 2, cikis: 10, okuma: 0.2 }, "claude-opus-5-5": { giris: 4, cikis: 20, okuma: 0.2 } };
 const SES_DAKIKA_USD = 0.003; // gpt-4o-mini-transcribe (yaklaşık)
 const ay = (t) => new Date((t + SAAT_FARKI) * 1000).toISOString().slice(0, 7);
