@@ -1,6 +1,6 @@
 # KURALLAR-PATRON.md — TEK KURAL KİTABI
 
-Sürüm: 2026-12-28.1
+Sürüm: 2026-12-28.2
 
 Bu kitap Patron'un kalıcı kurallarıdır. Bütün botlar (Venom, Sami, Kemal, Selin, Pelin, Nora ve sonradan gelecek her bot) kurallarını SADECE buradan okur: her bot ORTAK bölümünü, kendi bölümünü, PARA SINIRLARI ve KORUNAN AKIŞLAR bölümünü okur, YENİ DÜZEN bölümünü ve İŞ TABLOSU'nu okur.
 Claude Code her yeni işe başlamadan önce bu kitabı ve `DERSLER.md` dosyasını okur. Her raporun son satırı:
@@ -162,7 +162,7 @@ Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satır
 114. Kemal'in kaynağı sadece "VOLONTE Yeni Modeller" grubudur: Kamil yeni model fotoğraflarını koduyla gruba atar, Kemal alt yazıyı yazar, Venom onaylar (kurala uyuyorsa kendisi), paylaşım kanala gider. Eski VOLONTE ya da Black Rose fotoğrafı asla paylaşılmaz. Müşteri bu grubu görmez.
 115. Kodsuz fotoğraf gelirse Kemal Patron'a değil, grupta Kamil'e sorar; kod gelmeden paylaşmaz.
 116. Kanal paylaşımı 09:00–21:00 arasındadır; şimdilik günde 4–5 model paylaşılır (üst sınır 12); iki paylaşım arası en az 60 dakikadır; bütün modeller paylaşılmadan aynı model tekrar paylaşılmaz.
-117. Alt yazı kuralları: içerik kod, renk, beden ve "Wholesale"; dil EN + FR + RU (kısa); abartı yok ("en ucuz", "garanti", "son fırsat" yazılmaz); büyük harfle bağırma yok; en fazla 3 emoji; başka marka adı yok; fiyat yok; son satır her zaman sipariş satırıdır: "Order: " ve sipariş hattının wa.me bağlantısı.
+117. Alt yazı kalıbı (Patron, 28 Aralık 2026): ilk satır "✦ VOLONTE ROSE ✦ · KOD"; sonra üç kısa satır: "EN · Sizes BEDEN · Wholesale", "FR · Tailles BEDEN · Vente en gros", "RU · Размеры BEDEN · Опт". Renk sadece Kamil yazdıysa eklenir (her dil satırında bedenden önce); yazmadıysa alt yazıda renk yoktur, renk uydurulmaz. Abartı yok ("en ucuz", "garanti", "son fırsat" yazılmaz); büyük harfle bağırma yok; en fazla 3 emoji; başka marka adı yok; fiyat yok. Sipariş bağlantısı yazıda değil düğmededir (kural 125).
 118. Sitedeki eski VOLONTE ve Black Rose fotoğraf ve videoları silinmez, gizlenir; önce tam yedek alınır ve listesi kaydedilir (geri açılabilir). Ana sayfada "New collection coming soon / Nouvelle collection bientôt" yazar.
 119. Selin yeni modelleri aynı gruptan koduyla alır ve siteye koyar (Venom'dan geçerek). Sitedeki iletişim bilgisi sipariş hattının wa.me bağlantısı ve t.me/volonte_official'dır; eski kanal linki sitede bulunmaz.
 120. Venom Kemal'i ve Selin'i yönetir ve sabah tek kısa rapor yazar: dün paylaşılan model sayısı, kanal abone sayısı, sorun var mı.
@@ -170,14 +170,15 @@ Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satır
 122. Venom, Kemal ve Selin'in toplam yapay zekâ harcaması günde 3 $'ı geçerse botlar yapay zekâ işini durdurur ve Venom Patron'a sorar.
 123. Bot anahtarları sadece Cloudflare'de gizli olarak durur; hiçbir dosyaya, GitHub'a ya da rapora yazılmaz.
 124. Black Rose mağaza köprüsü açık kalır ama verisi sadece ayrı ve salt-okunur arşive yazılır; botların stoğuna, raporlarına ve kararlarına karışmaz. Vegawin'e hiçbir şey yazılmaz.
+125. Her kanal paylaşımının altında iki düğme vardır: "💬 Order on WhatsApp" (sipariş hattının wa.me bağlantısı) ve "🌐 Website" (wearvolonte.com). Albüme düğme konamadığı için albümün hemen altına düğmeli tek kısa satır atılır. Instagram düğmesi yoktur; hesap adı değişince Patron onayıyla eklenir. Başka düğme ya da bağlantı eklenmez.
 BEKLEYEN İŞ (28 Aralık 2026, Patron): Kemal'in Venom bağlantısı GEÇİCİ olarak kaldırıldı (Venom'un yeni anahtarı henüz gelmedi). Venom yeni anahtarıyla uyanınca Kemal yeniden Venom'a bağlanır. Kural aynen geçerli: her paylaşım Venom'dan geçer (kural 109); Venom bağlanana kadar Kemal kanala paylaşım YAPAMAZ.
 
 ## İŞ TABLOSU
 Botlar bu tabloyu kodla okur (kural 106). Her satır: iş | bot | AÇIK ya da KAPALI | dayandığı kurallar | kim karar verir (rutin: bot kuralı okuyup yapar; venom: Venom'un kapısından geçer; patron: Patron'un kararı gerekir).
-- kanal_paylasimi | kemal | AÇIK | 113, 114, 116, 117 | venom
+- kanal_paylasimi | kemal | AÇIK | 113, 114, 116, 117, 125 | venom
 - grup_fotograf_alma | kemal | AÇIK | 114 | rutin
 - kodsuz_foto_sorusu | kemal | AÇIK | 115 | rutin
-- deneme_alt_yazisi | kemal | AÇIK | 117 | rutin
+- deneme_alt_yazisi | kemal | AÇIK | 117, 125 | rutin
 - site_yeni_model | selin | AÇIK | 119 | venom
 - site_vitrin | selin | AÇIK | 118, 119 | rutin
 - sabah_raporu | venom | AÇIK | 120 | rutin

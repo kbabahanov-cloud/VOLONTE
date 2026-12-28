@@ -18,7 +18,10 @@ const BOT = 7001, GRUP = -1002001, KANAL = -1003001, ESKI_KANAL = -1009999;
 const PATRON = { id: 501, first_name: "Patron" }, PATRON2 = { id: 502, first_name: "Patron", last_name: "İki" }, KAMIL = { id: 601, first_name: "Kamil" }, YABANCI = { id: 901, first_name: "Biri" };
 const KOD = "4821773596";
 const ozet = (s) => createHash("sha256").update(s).digest("hex");
-const YAZI_3701 = "VOLONTE ROSE · 3701\nEN · Colours: black, red · Sizes: 38-44 · Wholesale\nFR · Couleurs : noir, rouge · Tailles : 38-44 · Vente en gros\nRU · Цвета: чёрный, красный · Размеры: 38-44 · Опт\nOrder: wa.me/905362390091";
+const YAZI_3701 = "✦ VOLONTE ROSE ✦ · 3701\nEN · Black, red · Sizes 38-44 · Wholesale\nFR · Noir, rouge · Tailles 38-44 · Vente en gros\nRU · Чёрный, красный · Размеры 38-44 · Опт";
+const YAZI_5068 = "✦ VOLONTE ROSE ✦ · 5068\nEN · Sizes 44-46-48-50 · Wholesale\nFR · Tailles 44-46-48-50 · Vente en gros\nRU · Размеры 44-46-48-50 · Опт";
+const DUGME = (kod) => ({ inline_keyboard: [[{ text: "💬 Order on WhatsApp", url: `https://wa.me/905362390091?text=Hello%20%2F%20Bonjour%2C%20${kod}%20%3F` }], [{ text: "🌐 Website", url: "https://wearvolonte.com" }]] });
+const ORNEK = "Örnek: Code : 5068 / Size 44-46-48-50";
 
 function ortam({ kv = {}, bot = "VolonteRoseKemalBot", venom = undefined, kagit = "yeni", anahtar = "yeni-kemal-anahtari" } = {}) {
   kitapBellegiSil(); _durOnbellekSifirla();
@@ -100,7 +103,7 @@ test("YENİ KEMAL: Patron tek seferlik eşleşme koduyla tanınır; tanımadığ
   assert.equal(r.durum, "çalışıyor"); assert.equal(r.patron, 1); assert.equal(r.kanal, "kapalı");
   assert.equal(gidenler(t.g, YABANCI.id).length, 0); // yabancıya tek satır yok
   assert.equal(t.g.length, 1); assert.equal(t.g[0].chat_id, PATRON.id); assert.match(t.g[0].text, /Tanıdım — Patron hesabı kaydedildi/); assert.match(t.g[0].text, /Kanal kapalı/);
-  assert.ok((await t.defter()).some((x) => /Patron hesabı eşleşme koduyla tanındı — neden: tek seferlik kod doğru — kural 101, 123 \(kitap 2026-12-28\.1\)/.test(x)));
+  assert.ok((await t.defter()).some((x) => /Patron hesabı eşleşme koduyla tanındı — neden: tek seferlik kod doğru — kural 101, 123 \(kitap 2026-12-28\.2\)/.test(x)));
   t.g.length = 0;
   t.ozel(PATRON2, KOD); t.ozel(YABANCI, KOD); // ikinci hesap tanınır; kod iki hesapla tükenir → üçüncü kişi tanınmaz
   r = await t.tur(T0 + 60);
@@ -156,10 +159,11 @@ test("YENİ KEMAL (ana akış): kodlu fotoğraf gruptan alınır; alt yazı sade
   assert.equal(gidenler(t.g, GRUP).length, 0); assert.equal(gidenler(t.g, KANAL).length, 0);
   assert.equal(t.g.length, 2);
   assert.deepEqual([t.g[0].metod, t.g[0].chat_id, t.g[0].photo, t.g[0].caption], ["sendPhoto", PATRON.id, "FOTO-A", YAZI_3701]);
-  assert.match(t.g[1].text, /^DENEME — 3701 kanala GİTMEDİ; sadece sana gösterildi\./); assert.match(t.g[1].text, /Gruba atan: Kamil/); assert.match(t.g[1].text, /Denetim \(kural 117\): geçti/); assert.match(t.g[1].text, /sen onaylamadan paylaşım yok/);
+  assert.deepEqual(t.g[0].reply_markup, DUGME("3701")); // tek fotoğrafta düğmeler fotoğrafın altında (kural 125)
+  assert.match(t.g[1].text, /^DENEME — 3701 kanala GİTMEDİ; sadece sana gösterildi\./); assert.match(t.g[1].text, /Gruba atan: Kamil/); assert.match(t.g[1].text, /Denetim \(kural 117\): geçti/); assert.match(t.g[1].text, /Düğmeler: 💬 Order on WhatsApp · 🌐 Website/); assert.match(t.g[1].text, /sen onaylamadan paylaşım yok/);
   assert.ok(!t.cagri.includes("getChat")); // kanal kapalıyken kanala bakmaz bile
   const d = await t.defter();
-  assert.ok(d.some((x) => x === "3701 gruptan alındı: siyah, kırmızı · 38-44 · 1 medya — neden: Kamil gruba koduyla attı — kural 114 (kitap 2026-12-28.1)"), d.join("\n"));
+  assert.ok(d.some((x) => x === "3701 gruptan alındı: siyah, kırmızı · 38-44 · 1 medya — neden: Kamil gruba koduyla attı — kural 114 (kitap 2026-12-28.2)"), d.join("\n"));
   assert.ok(d.some((x) => /3701 alt yazı ön gösterimi Patron'a yazıldı \(kanala gitmedi\) — neden: kanal kapalı — Patron onayı bekleniyor — kural 117/.test(x)));
   t.g.length = 0;
   await t.tur(T0 + 60); await t.tur(T0 + 120); // aynı model ikinci kez gösterilmez, aynı mesaj ikinci kez işlenmez
@@ -180,7 +184,11 @@ test("YENİ KEMAL: albüm tek modeldir (yazı hangi fotoğraftaysa); video da al
   assert.equal(r.model, 1); assert.equal(r.bekleyen, 0);
   assert.equal(t.g[0].metod, "sendMediaGroup"); assert.equal(t.g[0].chat_id, PATRON.id);
   assert.deepEqual(t.g[0].media.map((x) => [x.type, x.media]), [["photo", "F1"], ["photo", "F2"], ["video", "V3"]]);
-  assert.match(t.g[0].media[0].caption, /^VOLONTE ROSE · 3702\nEN · Colours: beige, navy · Sizes: 46-48-50-52 · Wholesale\n/); assert.equal(t.g[0].media[1].caption, undefined);
+  assert.match(t.g[0].media[0].caption, /^✦ VOLONTE ROSE ✦ · 3702\nEN · Beige, navy · Sizes 46-48-50-52 · Wholesale\n/); assert.equal(t.g[0].media[1].caption, undefined);
+  assert.equal(t.g[0].reply_markup, undefined); // albüme düğme konamaz → hemen altına düğmeli tek kısa satır
+  assert.deepEqual([t.g[1].metod, t.g[1].chat_id, t.g[1].text, t.g[1].parse_mode], ["sendMessage", PATRON.id, "<b>Order 3702</b>", "HTML"]);
+  assert.deepEqual(t.g[1].reply_markup, DUGME("3702"));
+  assert.match(t.g[2].text, /^DENEME — 3702 kanala GİTMEDİ/); assert.equal(t.g.length, 3);
   assert.equal(gidenler(t.g, GRUP).length, 0);
 });
 
@@ -193,36 +201,88 @@ test("TEST 2 — kodsuz fotoğraf: Kemal Patron'a DEĞİL, gruba (Kamil'e) sorar
   assert.equal(gidenler(t.g, PATRON.id).length, 0); // Patron'a hiçbir şey gitmedi
   assert.equal(t.g.length, 1);
   assert.deepEqual([t.g[0].metod, t.g[0].chat_id, t.g[0].reply_parameters.message_id], ["sendMessage", GRUP, f.message_id]);
-  assert.equal(t.g[0].text, "Bu fotoğrafın kodu yok. Kodu, rengi ve bedeni bu mesaja cevap olarak yazın. Örnek: 3701 siyah kırmızı 38-44");
-  assert.ok((await t.defter()).some((x) => /Eksik \(kod, renk, beden\) gruba — Kamil'e — soruldu — neden: kod \/ renk \/ beden olmadan paylaşılmaz; soru Patron'a gitmez — kural 115/.test(x)));
+  assert.equal(t.g[0].text, `Bu fotoğrafın kodu yok. Kodu ve bedeni bu mesaja cevap olarak yazın. ${ORNEK}`);
+  assert.ok((await t.defter()).some((x) => /Eksik \(kod, beden\) gruba — Kamil'e — soruldu — neden: kod \/ beden olmadan paylaşılmaz; soru Patron'a gitmez — kural 115/.test(x)));
   const soruMesaj = 9000 + 2 + 1; // kurulumda 2 mesaj gitti
   t.g.length = 0;
   await t.tur(T0 + 60); await t.tur(T0 + 3600);
   assert.equal(t.g.length, 0); // tekrar sormaz, Patron'a da gitmez
   t.yazi(KAMIL, "3703 siyah", { cevap: soruMesaj, date: T0 + 3650 }); // yarım cevap: beden yok → neyin eksik kaldığını bir kez daha sorar
   await t.tur(T0 + 3700);
-  assert.equal(t.g.length, 1); assert.equal(t.g[0].chat_id, GRUP); assert.equal(t.g[0].text, "3703: eksik: beden. Bu mesaja cevap olarak yazın. Örnek: 3701 siyah kırmızı 38-44");
+  assert.equal(t.g.length, 1); assert.equal(t.g[0].chat_id, GRUP); assert.equal(t.g[0].text, `3703: eksik: beden. Bu mesaja cevap olarak yazın. ${ORNEK}`);
   t.g.length = 0;
   t.yazi(KAMIL, "36-42", { date: T0 + 3750 }); // cevap düğmesine basmadan yazsa da (aynı kişi, bekleyen fotoğraf) anlaşılır
   r = await t.tur(T0 + 3800);
   assert.equal(r.model, 1); assert.equal(r.bekleyen, 0);
-  assert.equal(t.g[0].chat_id, PATRON.id); assert.equal(t.g[0].photo, "KODSUZ"); assert.match(t.g[0].caption, /^VOLONTE ROSE · 3703\nEN · Colour: black · Sizes: 36-42 · Wholesale/);
+  assert.equal(t.g[0].chat_id, PATRON.id); assert.equal(t.g[0].photo, "KODSUZ"); assert.match(t.g[0].caption, /^✦ VOLONTE ROSE ✦ · 3703\nEN · Black · Sizes 36-42 · Wholesale/);
 });
 
 test("YENİ KEMAL: bilinmeyen renk uydurulmaz, gruba sorulur; iki kod varsa hangisi diye sorulur; dosya olarak atılan alınmaz", async () => {
   const t = ortam();
   await t.kur();
-  t.foto(KAMIL, "3704 gökkuşağı 38-44", { mesaj: 71 });
+  t.foto(KAMIL, "3704 renk: gökkuşağı 38-44", { mesaj: 71 }); // "renk: …" yazılmış ama anlaşılmamış: sorulur, uydurulmaz
   t.foto(KAMIL, "3705 3706 siyah 38-44", { mesaj: 72 });
-  await t.tur(T0);
+  let r = await t.tur(T0);
+  assert.equal(r.model, 0);
   assert.deepEqual(t.g.map((x) => [x.chat_id, x.text]), [
-    [GRUP, "3704: eksik: renk (anlayamadım: \"gökkuşağı\"). Bu mesaja cevap olarak yazın. Örnek: 3701 siyah kırmızı 38-44"],
-    [GRUP, "Bu fotoğrafta eksik: tek model kodu (yazıda birden fazla kod var: 3705, 3706). Bu mesaja cevap olarak yazın. Örnek: 3701 siyah kırmızı 38-44"],
+    [GRUP, `3704: eksik: renk (anlayamadım: "gökkuşağı"; renk yoksa "renk yok" yazın). Bu mesaja cevap olarak yazın. ${ORNEK}`],
+    [GRUP, `Bu fotoğrafta eksik: tek model kodu (yazıda birden fazla kod var: 3705, 3706). Bu mesaja cevap olarak yazın. ${ORNEK}`],
   ]);
+  t.g.length = 0;
+  t.yazi(KAMIL, "renk yok", { cevap: 9000 + 2 + 1, date: T0 + 10 }); // Kamil "renk yok" derse renksiz alınır
+  r = await t.tur(T0 + 45); // cevap geldikten 30 sn sonra sonuçlanır
+  assert.equal(r.model, 1);
+  assert.match(gidenler(t.g, PATRON.id)[0].caption, /^✦ VOLONTE ROSE ✦ · 3704\nEN · Sizes 38-44 · Wholesale\n/);
   t.g.length = 0;
   t.gelen.push({ update_id: 5000, message: { message_id: 80, date: T0 + 30, chat: { id: GRUP, type: "supergroup" }, from: KAMIL, document: { file_id: "D1", mime_type: "image/jpeg" } } });
   await t.tur(T0 + 60);
   assert.deepEqual(t.g.map((x) => [x.chat_id, x.text]), [[GRUP, "Bunu dosya olarak attınız; alamıyorum. Fotoğraf (ya da video) olarak atın."]]);
+});
+
+test("PATRON KALIBI (28 Aralık): gruptaki \"Code : 5068 / Size 44-46-48-50\" yazımı okunur; renk yoksa sorulmaz, uydurulmaz; albümün altına düğmeli kısa satır", async () => {
+  const t = ortam();
+  await t.kur();
+  t.foto(KAMIL, "Code : 5068 / Size 44-46-48-50", { album: "K1", foto: "K1A", mesaj: 61 });
+  t.foto(KAMIL, null, { album: "K1", foto: "K1B", mesaj: 62 });
+  t.foto(KAMIL, "Code : 5069\nSize 44-46-48-50\nkrep elbise", { foto: "K2", mesaj: 63, date: T0 - 50 }); // renk sözü olmayan, anlaşılmayan söz: soru açmaz
+  const r = await t.tur(T0);
+  assert.equal(r.model, 2); assert.equal(r.bekleyen, 0); assert.equal(r.hata, null);
+  assert.equal(gidenler(t.g, GRUP).length, 0); assert.equal(gidenler(t.g, KANAL).length, 0); // Kamil'e soru yok, kanala hiçbir şey yok
+  const p = gidenler(t.g, PATRON.id);
+  assert.deepEqual([p[0].metod, p[0].media.length, p[0].media[0].caption], ["sendMediaGroup", 2, YAZI_5068]);
+  assert.deepEqual([p[1].text, p[1].parse_mode], ["<b>Order 5068</b>", "HTML"]); assert.deepEqual(p[1].reply_markup, DUGME("5068"));
+  assert.match(p[2].text, /^DENEME — 5068 kanala GİTMEDİ; sadece sana gösterildi\.\nGruba atan: Kamil · 2 medya\nDenetim \(kural 117\): geçti\nDüğmeler: 💬 Order on WhatsApp · 🌐 Website\nRenk yazılmamış: alt yazıda renk yok\.\nKanal kapalı: sen onaylamadan paylaşım yok\.$/);
+  assert.deepEqual([p[3].metod, p[3].photo], ["sendPhoto", "K2"]); assert.match(p[3].caption, /^✦ VOLONTE ROSE ✦ · 5069\nEN · Sizes 44-46-48-50 · Wholesale\n/); assert.deepEqual(p[3].reply_markup, DUGME("5069"));
+  assert.match(p[4].text, /Alt yazıya girmeyen söz: krep elbise/);
+  const m = await ykOku(t.env, "yk:m:5068");
+  assert.deepEqual([m.kod, m.renkler, m.bedenler, m.medya.length], ["5068", [], "44-46-48-50", 2]);
+  assert.ok((await t.defter()).some((x) => x.startsWith("5068 gruptan alındı: renk yazılmamış · 44-46-48-50 · 2 medya — neden: Kamil gruba koduyla attı")));
+  // Patron özelden sadece yazıyla da deneyebilir: aynı yazı, aynı düğmeler
+  t.g.length = 0;
+  t.ozel(PATRON, "Code : 5068 / Size 44-46-48-50", { date: T0 + 30 });
+  await t.tur(T0 + 60);
+  assert.deepEqual([t.g[0].metod, t.g[0].chat_id, t.g[0].text], ["sendMessage", PATRON.id, YAZI_5068]); assert.deepEqual(t.g[0].reply_markup, DUGME("5068"));
+  assert.match(t.g[1].text, /^DENEME — yukarıdaki sadece sana gösterildi; kanala gitmedi, kayda alınmadı\./);
+});
+
+test("KANAL: albümün düğmeli kısa satırı gitmezse sonraki turda BİR kez daha denenir; albüm ikinci kez GİTMEZ", async () => {
+  const venom = { isKapisi: async () => ({ izin: true, kitap: "2026-12-28.2" }), sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
+  const t = ortam({ venom, kv: { "duzen:kanal": { acik: true } } });
+  await t.kur();
+  t.foto(KAMIL, "Code : 5068 / Size 44-46-48-50", { album: "N1", foto: "N1A" }); t.foto(KAMIL, null, { album: "N1", foto: "N1B" });
+  const asil = globalThis.fetch;
+  let kes = true;
+  globalThis.fetch = async (url, istek) => { if (kes && String(url).endsWith("/sendMessage") && JSON.parse(istek.body).chat_id === KANAL) return Response.json({ ok: false, description: "Too Many Requests" }); return asil(url, istek); };
+  await t.tur(T0);
+  let k = gidenler(t.g, KANAL);
+  assert.deepEqual(k.map((x) => x.metod), ["sendMediaGroup"]); assert.equal(k[0].media[0].caption, YAZI_5068); // albüm gitti, kısa satır gitmedi
+  kes = false;
+  await t.tur(T0 + 60);
+  k = gidenler(t.g, KANAL);
+  assert.deepEqual(k.map((x) => x.metod), ["sendMediaGroup", "sendMessage"]); assert.equal(k[1].text, "<b>Order 5068</b>"); assert.deepEqual(k[1].reply_markup, DUGME("5068"));
+  for (const dk of [2, 3, 70, 200]) await t.tur(T0 + dk * 60);
+  assert.deepEqual(gidenler(t.g, KANAL).map((x) => x.metod), ["sendMediaGroup", "sendMessage"]); // ne albüm ne satır ikinci kez
+  globalThis.fetch = asil;
 });
 
 test("YENİ KEMAL: eski kanaldan iletilmiş fotoğraf (eski VOLONTE / Black Rose) alınmaz, model olmaz, Patron'a gösterilmez", async () => {
@@ -267,10 +327,11 @@ test("YENİ KEMAL: Patron özelden kodlu fotoğraf atarsa alt yazıyı görür (
   const r = await t.tur(T0);
   assert.equal(r.model, 0);
   assert.ok(t.g.every((x) => x.chat_id === PATRON.id));
-  assert.deepEqual([t.g[0].text, t.g[0].reply_parameters.message_id], [YAZI_3701, m1.message_id]);
-  assert.match(t.g[1].text, /^DENEME — yukarıdaki yazı sadece sana gösterildi; kanala gitmedi, kayda alınmadı\.\nDenetim \(kural 117\): geçti/);
-  assert.match(t.g[2].text, /^Alt yazı yazamam — eksik: model kodu, renk, beden\./); assert.match(t.g[2].text, /sana değil, gruba — Kamil'e — sorarım/);
-  assert.match(t.g[3].text, /^Kemal — kitap 2026-12-28\.1\nFotoğraf grubu: "VOLONTE Yeni Modeller"\nHazır model: 0 \(kanala çıkmış: 0\)\nCevap beklenen fotoğraf: 0\nKanal: KAPALI \(Patron onayı bekleniyor\)$/);
+  assert.ok(m1.message_id);
+  assert.deepEqual([t.g[0].metod, t.g[0].photo, t.g[0].caption], ["sendPhoto", "OZEL", YAZI_3701]); assert.deepEqual(t.g[0].reply_markup, DUGME("3701")); // fotoğrafıyla, düğmeleriyle: kanalda nasıl görünecekse öyle
+  assert.match(t.g[1].text, /^DENEME — yukarıdaki sadece sana gösterildi; kanala gitmedi, kayda alınmadı\.\nDenetim \(kural 117\): geçti\nDüğmeler: 💬 Order on WhatsApp · 🌐 Website/);
+  assert.match(t.g[2].text, /^Alt yazı yazamam — eksik: model kodu, beden\./); assert.match(t.g[2].text, /sana değil, gruba — Kamil'e — sorarım/);
+  assert.match(t.g[3].text, /^Kemal — kitap 2026-12-28\.2\nFotoğraf grubu: "VOLONTE Yeni Modeller"\nHazır model: 0 \(kanala çıkmış: 0\)\nCevap beklenen fotoğraf: 0\nKanal: KAPALI \(Patron onayı bekleniyor\)$/);
   assert.match(t.g[4].text, /^Ben Kemal\. Tek işim/);
 });
 
@@ -286,14 +347,14 @@ test("KANAL KİLİDİ: kanal kaydı açılmadan kanala paylaşım YOK; açılın
   assert.equal(r.kanal, "açık"); assert.match(r.bekleme, /Venom'a ulaşılamadı — iş Venom'dan geçmeden yapılmaz \(kural 109\)/);
   t.env.VENOM = { isKapisi: async () => ({ izin: true }) }; // eski kodla duran Venom "olur" dese de (kitap baskısı yok) paylaşılmaz
   const r2 = await t.tur(T0 + 8 * 3600);
-  assert.match(r2.bekleme, /Venom kitabın bu baskısını \(2026-12-28\.1\) okumadan cevap verdi — sayılmaz/); assert.equal(gidenler(t.g, KANAL).length, 0);
+  assert.match(r2.bekleme, /Venom kitabın bu baskısını \(2026-12-28\.2\) okumadan cevap verdi — sayılmaz/); assert.equal(gidenler(t.g, KANAL).length, 0);
   assert.equal(gidenler(t.g, KANAL).length, 0);
   assert.ok((await t.defter()).some((x) => /YAPILMADI \(kanal_paylasimi\): Venom'a ulaşılamadı/.test(x)));
 });
 
 test("KANAL (açıkken): Venom onaylarsa günde hedef kadar, 09:00–21:00, en az 60 dk arayla, her model bir kez; yazı kurallı; deftere neden + kural yazılır", async () => {
   const sorular = [];
-  const venom = { isKapisi: async (g) => { sorular.push(g); return g.kod === "3799" ? { izin: false, kitap: "2026-12-28.1", neden: "deneme: durduruldu" } : { izin: true, kitap: "2026-12-28.1" }; }, sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
+  const venom = { isKapisi: async (g) => { sorular.push(g); return g.kod === "3799" ? { izin: false, kitap: "2026-12-28.2", neden: "deneme: durduruldu" } : { izin: true, kitap: "2026-12-28.2" }; }, sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
   const t = ortam({ venom, kv: { "duzen:kanal": { acik: true, hedef: 2 } } });
   await t.kur();
   t.foto(KAMIL, "3701 siyah kırmızı 38-44", { foto: "FA", date: T0 - 300 });
@@ -303,34 +364,36 @@ test("KANAL (açıkken): Venom onaylarsa günde hedef kadar, 09:00–21:00, en a
   assert.equal(r.model, 3); assert.equal(r.hata, null);
   let k = gidenler(t.g, KANAL);
   assert.equal(k.length, 1); // bir turda tek paylaşım
-  assert.deepEqual([k[0].metod, k[0].photo, k[0].caption], ["sendPhoto", "FA", YAZI_3701]);
+  assert.deepEqual([k[0].metod, k[0].photo, k[0].caption], ["sendPhoto", "FA", YAZI_3701]); assert.deepEqual(k[0].reply_markup, DUGME("3701"));
   assert.equal(gidenler(t.g, PATRON.id).length, 0); // kanal açıkken Patron'a ön gösterim / onay isteği GİTMEZ
-  assert.deepEqual(sorular[0], { kod: "3701", yazi: YAZI_3701, kaynak: "grup", hedef: "t.me/volonte_official", medya: 1, bugun: 0, sonPaylasim: 0, bot: "kemal", is: "kanal_paylasimi" });
-  assert.ok((await t.defter()).includes("3701 kanala paylaşıldı (t.me/volonte_official, 1 medya, bugün 1.) — neden: gruptan kodlu geldi, Venom onayladı — kural 113, 114, 116, 117 (kitap 2026-12-28.1)"));
+  assert.deepEqual(sorular[0], { kod: "3701", yazi: YAZI_3701, dugmeler: ["💬 Order on WhatsApp → https://wa.me/905362390091?text=Hello%20%2F%20Bonjour%2C%203701%20%3F", "🌐 Website → https://wearvolonte.com"], kaynak: "grup", hedef: "t.me/volonte_official", medya: 1, bugun: 0, sonPaylasim: 0, bot: "kemal", is: "kanal_paylasimi" });
+  assert.ok((await t.defter()).includes("3701 kanala paylaşıldı (t.me/volonte_official, 1 medya, bugün 1.) — neden: gruptan kodlu geldi, Venom onayladı — kural 113, 114, 116, 117, 125 (kitap 2026-12-28.2)"));
+  const paylasim = () => gidenler(t.g, KANAL).filter((x) => x.metod !== "sendMessage"); // albümün düğmeli kısa satırı ayrı mesajdır; paylaşım sayılmaz
   for (const dk of [1, 30, 59]) await t.tur(T0 + dk * 60);
   assert.equal(gidenler(t.g, KANAL).length, 1); // 60 dk dolmadan ikinci paylaşım yok
   await t.tur(T0 + 60 * 60);
   k = gidenler(t.g, KANAL);
-  assert.equal(k.length, 2); assert.equal(k[1].metod, "sendMediaGroup"); assert.deepEqual(k[1].media.map((x) => x.media), ["FB1", "FB2"]); assert.match(k[1].media[0].caption, /^VOLONTE ROSE · 3702\n/);
+  assert.equal(k.length, 3); assert.equal(k[1].metod, "sendMediaGroup"); assert.deepEqual(k[1].media.map((x) => x.media), ["FB1", "FB2"]); assert.equal(k[1].media[0].caption, "✦ VOLONTE ROSE ✦ · 3702\nEN · Beige · Sizes 46-52 · Wholesale\nFR · Beige · Tailles 46-52 · Vente en gros\nRU · Бежевый · Размеры 46-52 · Опт");
+  assert.deepEqual([k[2].metod, k[2].text, k[2].parse_mode], ["sendMessage", "<b>Order 3702</b>", "HTML"]); assert.deepEqual(k[2].reply_markup, DUGME("3702")); // albümün hemen altında düğmeli tek kısa satır
   for (const sa of [2, 3, 5, 9]) await t.tur(T0 + sa * 3600);
-  assert.equal(gidenler(t.g, KANAL).length, 2); // günlük hedef (2) doldu
+  assert.equal(paylasim().length, 2); // günlük hedef (2) doldu
   await t.tur(T0 + 20 * 3600); // ertesi gün 07:00: saat dışı
-  assert.equal(gidenler(t.g, KANAL).length, 2);
+  assert.equal(paylasim().length, 2);
   await t.tur(T0 + 22 * 3600 + 60); // ertesi gün 09:01
-  k = gidenler(t.g, KANAL);
+  k = paylasim();
   assert.equal(k.length, 3); assert.equal(k[2].photo, "FC");
   for (const sa of [24, 26, 28, 46, 48]) await t.tur(T0 + sa * 3600);
-  assert.equal(gidenler(t.g, KANAL).length, 3); // hepsi paylaşıldı: tekrar YOK (Patron "tekrar" açmadıkça)
+  assert.equal(paylasim().length, 3); assert.equal(gidenler(t.g, KANAL).length, 4); // hepsi paylaşıldı: tekrar YOK (Patron "tekrar" açmadıkça)
   const m = await ykOku(t.env, "yk:m:3701");
   assert.equal(m.son, T0); assert.equal(m.kanalMesaj.length, 1);
   // Venom durdurursa paylaşılmaz
   t.foto(KAMIL, "3799 siyah 38-44", { foto: "FX", date: T0 + 49 * 3600 });
   r = await t.tur(T0 + 49 * 3600 + 120); // 12:02
-  assert.equal(gidenler(t.g, KANAL).length, 3); assert.equal(r.bekleme, "Venom durdurdu: deneme: durduruldu");
+  assert.equal(paylasim().length, 3); assert.equal(r.bekleme, "Venom durdurdu: deneme: durduruldu");
 });
 
 test("KANAL: gönderim yarıda kalmışsa aynı model İKİNCİ KEZ gitmez (paylaşılmış sayılır, Venom'a bildirilir); Telegram reddederse Venom'a sorun yazılır", async () => {
-  const venom = { isKapisi: async () => ({ izin: true, kitap: "2026-12-28.1" }), sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
+  const venom = { isKapisi: async () => ({ izin: true, kitap: "2026-12-28.2" }), sorunSimdi: async () => { throw new Error("Venom uyandırılmamalı"); } };
   const t = ortam({ venom, kv: { "duzen:kanal": { acik: true } } });
   await t.kur();
   t.foto(KAMIL, "3701 siyah 38-44", { foto: "FA" });
