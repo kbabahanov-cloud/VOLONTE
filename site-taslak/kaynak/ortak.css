@@ -258,6 +258,7 @@ tr.grup-satir td { text-align: left; font: italic 500 16px/1 var(--serif); color
 .yakinda-bolum .baslik { font-size: clamp(30px, 8vw, 58px); line-height: 1.12; }
 .yakinda-fr { font: italic 500 clamp(20px, 5.4vw, 34px)/1.2 var(--serif); color: var(--altin-acik); margin-top: 10px; }
 .yakinda-dugmeler { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 26px; }
+.model-bilgi .model-parca { font: 500 12px/1.4 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: #cfc7b6; overflow-wrap: anywhere; }
 .model-bilgi .model-yazi { font: 500 clamp(19px, 4.8vw, 24px)/1.4 var(--serif); color: #e6dfcf; }
 /* Yazı telefonda taşmasın: uzun söz / kod satırı kırılır */
 .model-bilgi, .model-bilgi p, .model-bilgi h1, .kart-ad, .kart-beden, .grup, .slayt-ad, .kare-yazi, .yakinda-bolum { overflow-wrap: anywhere; min-width: 0; }

@@ -1,7 +1,7 @@
 // SELİN — YENİ DÜZEN: site adımı (Patron, 28 Aralık 2026 gece — kitap kural 118, 119). Yapay zekâ YOK (0 $).
-//  • Kamil'in onayladığı model kanala çıkınca Selin onu siteye koyar. Yazı = Kemal'in yazdığı ve onaylanan alt yazı, AYNEN
-//    (site-yazi.js sadece ayırır: cümleler açıklamaya, beden beden yerine; kod ve renk kayıttan kendi yerlerine).
-//    Telegram'a özel kısımlar (düğmeler, kanal linki, etiketler) site yazısına girmez.
+//  • Kamil'in onayladığı model kanala çıkınca Selin onu siteye koyar. Yazı = Kemal'in yazdığı ve onaylanan alt yazı
+//    (site-yazi.js sadece ayırır: vurucu cümle açıklamaya, parça adı başlığa, beden beden yerine; kod ve renk kayıttan kendi yerlerine).
+//    İmza, adres, düğmeler, bağlantılar ve etiketler site yazısına girmez (Patron, 28 Aralık gece — yeni paylaşım tasarımı).
 //  • Her site girişi ve her yazı düzeltmesi Venom'un kapısından geçer (kural 109): Venom kaydı kendisi okur, aynı yazıyı kendisi çıkarıp karşılaştırır.
 //  • Kanalda bir paylaşımın yazısı sonradan düzeltilirse sitedeki yazı da düzelir (fotoğraflara dokunulmaz).
 //  • Site kaydı ayrı ve HERKESE AÇIK bir depodur (env.SITE): içinde sadece model kodu, beden, renk, yazı, fotoğraf ve video vardır
@@ -10,8 +10,10 @@
 //    Selin'dir: kapı, defter ve bütçe "selin" adına tutulur. Selin kimseye mesaj yazmaz, hiçbir şeyi silmez, SOLD OUT yapmaz.
 import { venomKapisi, defterKural, venomaBildir } from "./yeni-duzen.js";
 import { siteKaydi, siteSorunlari, siteYaziOzeti } from "./site-yazi.js";
+import { duzSatirlar } from "./kanal-yazi.js";
 
-export const SITE_LISTE = "ys:liste"; // ortak depoda asıl liste: [{ kod, bedenler, renkler, aciklama, fotolar, videolar, eklenme }]
+export const SITE_LISTE = "ys:liste"; // ortak depoda asıl liste: [{ kod, baslik, bedenler, renkler, aciklama, fotolar, videolar, eklenme }]
+const ayniYazi = (a, b) => duzSatirlar(a).join("\n") === duzSatirlar(b).join("\n"); // biçim (kalın / italik / kutu) ve boş satır farkı düzeltme sayılmaz
 const TUR_MODEL = 1, DENEME = 3, MEDYA_EN_FAZLA = 10;
 export const SITE_FOTO_EN_FAZLA = 10 * 1024 * 1024, SITE_VIDEO_EN_FAZLA = 20 * 1024 * 1024; // Telegram bot dosya sınırı 20 MB
 const iso = (t) => new Date(t * 1000).toISOString();
@@ -75,7 +77,7 @@ async function duzeltmeAdimi(c, a, idx) {
   for (const kod of Object.keys(bekleyen).slice(0, 5)) {
     const birak = () => { delete bekleyen[kod]; c.degisti = true; };
     const yeni = String(bekleyen[kod].yazi || "").trim(), m = await a.ykOku(env, `yk:m:${kod}`, null);
-    if (!m || !idx[kod] || !yeni || yeni === String(m.kanalYazi || m.yazi || "").trim()) { birak(); continue; }
+    if (!m || !idx[kod] || !yeni || ayniYazi(yeni, m.kanalYazi || m.yazi || "")) { birak(); continue; }
     const taslak = siteKaydi(m, { yazi: yeni }), sorunlar = siteSorunlari(taslak);
     if (sorunlar.length) { // kurala uymayan düzeltme siteye alınmaz: sitede onaylanan yazı kalır, Venom'a bildirilir
       c.siteHata = `${kod}: kanaldaki düzeltme siteye alınmadı — ${sorunlar[0]}`;
@@ -88,7 +90,7 @@ async function duzeltmeAdimi(c, a, idx) {
     const kapi = await venomKapisi(env, "selin", "site_yeni_model", { kod, ozet: siteYaziOzeti(taslak), duzeltme: true, foto: 1, video: 0 }, c.simdi);
     if (!kapi.izin) { if (kapi.sebep === "venom_red") birak(); else c.siteBekleme = kapi.neden; continue; } // Venom'a ulaşılamadıysa sonraki tur yeniden denenir
     const liste = (await a.ykOku(env, SITE_LISTE, [])) || [], i = liste.findIndex((x) => String(x.kod) === String(kod));
-    if (i >= 0) { liste[i] = { ...liste[i], bedenler: taslak.bedenler, renkler: taslak.renkler, aciklama: taslak.aciklama }; await yayinla(c, a, liste); }
+    if (i >= 0) { liste[i] = { ...liste[i], baslik: taslak.baslik, bedenler: taslak.bedenler, renkler: taslak.renkler, aciklama: taslak.aciklama }; await yayinla(c, a, liste); }
     birak();
     await defterKural(env, "selin", `${kod} site yazısı düzeltildi (kanaldaki düzeltmeye göre)`, { kod, neden: "kanalda yazı düzeltildi; sitede de aynı yazı durur", kapi });
   }

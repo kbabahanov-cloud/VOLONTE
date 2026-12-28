@@ -343,7 +343,7 @@
         <div><div class="galeri" id="galeri">${ogeler.map((o) => (o.v ? `<div class="video-kutu">${o.v}</div>` : `<div><img src="${esc(img(o.f, w))}" alt="${esc(u.baslik || u.kod)} ${o.i + 1}" ${o.i ? 'loading="lazy"' : ""} decoding="async" data-buyuk="${esc(img(o.f, 1600))}"><button class="buyut" data-zoom="${o.i}" aria-label="Zoom">${IKON.buyut}</button></div>`)).join("")}</div>
           <div class="kucukler">${ogeler.map((o, k) => `<button data-git="${k}" class="${k ? "" : "aktif"}"${o.v ? ' aria-label="Video"' : ""}>${o.v ? '<span class="video-kucuk">▶</span>' : `<img src="${esc(img(o.f, 120))}" alt="" loading="lazy">`}</button>`).join("")}</div></div>
         <div class="model-bilgi">${u.d
-          ? `<p class="kod-buyuk">VOLONTE ROSE${u.yeni ? ` · ${esc(t("newBadge"))}` : ""}</p><h1>N° ${esc(u.kod)}</h1>${aciklama(u) ? `<p class="model-yazi">${esc(aciklama(u))}</p>` : ""}
+          ? `<p class="kod-buyuk">VOLONTE ROSE${u.yeni ? ` · ${esc(t("newBadge"))}` : ""}</p><h1>N° ${esc(u.kod)}</h1>${u.baslik ? `<p class="model-parca">${esc(u.baslik)}</p>` : ""}${aciklama(u) ? `<p class="model-yazi">${esc(aciklama(u))}</p>` : ""}
           <div class="gruplar">${renkYazi(u) ? `<div class="grup"><b>${esc(t("colour"))}</b>${esc(renkYazi(u))}</div>` : ""}<div class="grup"><b>${esc(t("sizesLbl"))}</b>${esc(u.bedenler)}</div></div>`
           : `<p class="kod-buyuk">${esc(u.kod)}${u.bitti ? " · SOLD OUT" : u.yeni ? ` · ${esc(t("newBadge"))}` : ""}</p><h1>${esc(u.baslik)}</h1><p>${esc(aciklama(u))}</p>
           <div class="gruplar">${g.g.length ? g.g.map((x) => `<div class="grup"><b>${esc(x.ad)} · ${x.aralik}</b>${esc(t("series"))}</div>`).join("") : `<div class="grup"><b>${esc(t("sizesLbl"))}</b>${esc(g.duz)}</div>`}</div>`}

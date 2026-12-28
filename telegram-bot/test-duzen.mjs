@@ -1,11 +1,11 @@
 // YENİ DÜZEN testleri (28 Aralık 2026, Patron — kitap kural 101–125): okumadan iş yok, iş tablosu, Venom kapısı, tek defter (neden + kural),
-// eski hedef yok, kanal yazısı (EN + FR + RU), denetim, sıra ve saat. Gerçek saat kullanılmaz (ders 36): her test kendi saatini verir.
+// eski hedef yok, kanal yazısı (yeni paylaşım tasarımı: EN + FR), denetim, sıra ve saat. Gerçek saat kullanılmaz (ders 36): her test kendi saatini verir.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { kitapKesin, isTablosu, kuralMetni, kuralSayisi, kitapSurumu, gunlukToplamSinir, kitapBolumu, kitapBellegiSil } from "./kitap.js";
 import { duzenAcik, isKurali, isKapisi, venomKapisi, defterKural, eskiYolKapali, STOK_ISLERI, ACIK_BOTLAR } from "./yeni-duzen.js";
-import { grupYazisiCoz, altYaziGrup, kanalLint, renkCevir, paylasimSirasi, paylasimZamani, emojiSayisi, kanalDugmeleri, dugmeDenetimi, albumNotu, SIPARIS_SATIRI, SIPARIS_SATIRI_VAR, MARKA, KANAL_ADRESI } from "./kanal-yazi.js";
+import { grupYazisiCoz, altYaziGrup, modelYazisi, kanalLint, renkCevir, paylasimSirasi, paylasimZamani, emojiSayisi, kanalDugmeleri, dugmeDenetimi, dugmeAdlari, albumNotu, cumleSorunu, cumleBenzer, parcaSorunu, htmlDuz, MARKA, SLOGAN, ADRES_SATIRI, KANAL_ADRESI, SIPARIS_WA as SIPARIS_YENI } from "./kanal-yazi.js";
 import { SIPARIS_WA } from "./duzen.js";
 
 const kitap = readFileSync(new URL("../KURALLAR-PATRON.md", import.meta.url), "utf8");
@@ -29,12 +29,16 @@ const defter = (env) => env.stok.filter((x) => x.yol === "/isd-yaz").flatMap((x)
 const kuyruk = (env) => env.stok.filter((x) => x.yol === "/kuyruk-ekle").map((x) => x.govde.kayit);
 
 test("KİTAP 28 Aralık baskısı: YENİ DÜZEN 101–125 ve İŞ TABLOSU var; her bot bunları da okur", () => {
-  assert.equal(kitapSurumu(kitap), "2026-12-28.4");
+  assert.equal(kitapSurumu(kitap), "2026-12-28.5");
   assert.equal(kuralSayisi(kitap), 125);
   assert.match(kuralMetni(kitap, 104), /hiçbir bot SOLD OUT yapmaz, model silmez/);
-  assert.match(kuralMetni(kitap, 117), /✦ VOLONTE ROSE ✦ · KOD/); assert.match(kuralMetni(kitap, 117), /renk sadece Kamil yazdıysa eklenir/); assert.match(kuralMetni(kitap, 117), /Kumaş yazılmaz\./); assert.match(kuralMetni(kitap, 117), /aynı fotoğraf iki kez okutulmaz/);
+  // Yeni paylaşım tasarımı (Patron, 28 Aralık gece): sadece 117, 125 ve 109'daki onay kartı cümlesi güncellendi
+  assert.match(kuralMetni(kitap, 117), /sadece İngilizce ve Fransızca; Rusça yok/); assert.match(kuralMetni(kitap, 117), /alıntı kutusu içinde "Nº KOD · parça adı"/); assert.match(kuralMetni(kitap, 117), /"VOLONTE ROSE · Live your life".*"Laleli, Istanbul · Wholesale · Vente en gros"/);
+  assert.match(kuralMetni(kitap, 117), /en fazla 8 kelime; Kemal 3 seçenek üretir, en güçlüsünü kullanır/); assert.match(kuralMetni(kitap, 117), /son 30 paylaşımdaki cümle ve kalıplar tekrar etmez/); assert.match(kuralMetni(kitap, 117), /Kumaş, fiyat, "en ucuz \/ garanti" gibi abartı ve başka marka adı yazılmaz/);
+  assert.match(kuralMetni(kitap, 117), /aynı fotoğraf iki kez okutulmaz/); assert.match(kuralMetni(kitap, 117), /boydan ve en net gösteren kare ilk sıraya gelir.*fotoğraf değiştirilmez, kesilmez/); assert.match(kuralMetni(kitap, 117), /Hiçbir bilgi uydurulmaz/);
+  assert.match(kuralMetni(kitap, 109), /Kart kanaldaki halin aynısını gösterir: bütün fotoğraflar, yazı ve bütün bağlantı düğmeleri; en altta "✅ Onay", "✏️ Yeni yazı", "❌ Paylaşma"/); assert.match(kuralMetni(kitap, 109), /fotoğrafı yeniden okutmaz; model başına en fazla 2 kez/); assert.match(kuralMetni(kitap, 109), /onay almadan kanala hiçbir şey çıkmaz/);
   assert.match(kuralMetni(kitap, 109), /onay kartını Kamil'e götürür.*Paylaşım onayı Patron'a gitmez; Hemra'ya ve Merdan'a hiçbir onay ya da mesaj gitmez/); assert.match(kuralMetni(kitap, 119), /Kemal'in yazdığı ve onaylanan alt yazı aynen kullanılır/); assert.match(kuralMetni(kitap, 74), /Venom 30 \$\/ay · Kemal 15 \$\/ay · Selin 10 \$\/ay/);
-  assert.match(kuralMetni(kitap, 125), /"💬 Order on WhatsApp".*"🌐 Website".*Instagram düğmesi yoktur/);
+  assert.match(kuralMetni(kitap, 125), /"🛒 Order KOD · WhatsApp".*"Hello, I want to order model KOD".*"💬 Ask price".*"Hello, what is the price of model KOD\?".*"🌐 Website".*"📢 WhatsApp Channel".*araya başka model girmez; düğmeli mesaj gidemezse yeniden denenir.*Instagram düğmesi yoktur/);
   assert.equal(gunlukToplamSinir(kitap), 3);
   for (const bot of ["kemal", "selin"]) {
     const b = kitapBolumu(kitap, bot);
@@ -53,7 +57,7 @@ test("KİTAP 28 Aralık baskısı: YENİ DÜZEN 101–125 ve İŞ TABLOSU var; h
 test("OKUMADAN İŞ YOK — kitapKesin: sadece ortak kayıttan okur; boş, bozuk, sürümü tutmayan kitap ya da okunamayan ders defteri = iş yok (gömülü kopyaya DÜŞMEZ)", async () => {
   kitapBellegiSil();
   const iyi = await kitapKesin(ortam(), T0);
-  assert.equal(iyi.ok, true); assert.equal(iyi.surum, "2026-12-28.4"); assert.equal(iyi.kural, 125); assert.ok(iyi.dersSayisi >= 82);
+  assert.equal(iyi.ok, true); assert.equal(iyi.surum, "2026-12-28.5"); assert.equal(iyi.kural, 125); assert.ok(iyi.dersSayisi >= 82);
   const bozuklar = [
     [{ "kitap:metin": null }, /kitap kayıtta yok/],
     [{ "kitap:metin": "bozuk kayıt" }, /kitap bozuk/],
@@ -93,9 +97,9 @@ test("İŞ KAPISI: tablodaki açık iş geçer (kurallarıyla); kapalı iş, tab
   assert.deepEqual([eski.izin, eski.zorlama], [true, false]);
   const env = ortam();
   const p = await isKurali(env, "kemal", "kanal_paylasimi", T0);
-  assert.deepEqual([p.izin, p.zorlama, p.karar, p.surum], [true, true, "venom", "2026-12-28.4"]);
+  assert.deepEqual([p.izin, p.zorlama, p.karar, p.surum], [true, true, "venom", "2026-12-28.5"]);
   assert.deepEqual(p.kurallar, [113, 114, 116, 117, 125]);
-  assert.match(p.kuralYazisi[3], /^Alt yazı \(Patron, 28 Aralık 2026 gece\)/); assert.match(p.kuralYazisi[4], /iki düğme/);
+  assert.match(p.kuralYazisi[3], /^Alt yazı \(Patron, 28 Aralık 2026 gece — yeni paylaşım tasarımı\)/); assert.match(p.kuralYazisi[4], /üç sıra düğme/);
   const dene = async (bot, is) => { const r = await isKurali(env, bot, is, T0); return [r.izin, r.sebep]; };
   assert.deepEqual(await dene("kemal", "sold_out"), [false, "kapali"]);
   assert.deepEqual(await dene("venom", "model_silme"), [false, "kapali"]);
@@ -150,9 +154,9 @@ test("VENOM KAPISI: 'venom' işi Venom onaylamadan yapılmaz; Venom yoksa / ceva
   assert.deepEqual([yok.izin, yok.sebep], [false, "venom_yok"]);
   const patla = await venomKapisi(ortam({ venom: venom("patla") }), "kemal", "kanal_paylasimi", { kod: "3701" }, T0);
   assert.deepEqual([patla.izin, patla.sebep], [false, "venom_yok"]);
-  const S = "2026-12-28.4";
+  const S = "2026-12-28.5";
   const eskiVenom = await venomKapisi(ortam({ venom: venom({ izin: true }) }), "kemal", "kanal_paylasimi", { kod: "3701" }, T0); // eski kodla duran Venom "olur" dese de sayılmaz
-  assert.deepEqual([eskiVenom.izin, eskiVenom.sebep], [false, "venom_yok"]); assert.match(eskiVenom.neden, /kitabın bu baskısını \(2026-12-28\.4\) okumadan/);
+  assert.deepEqual([eskiVenom.izin, eskiVenom.sebep], [false, "venom_yok"]); assert.match(eskiVenom.neden, /kitabın bu baskısını \(2026-12-28\.5\) okumadan/);
   const baskaBaski = await venomKapisi(ortam({ venom: venom({ izin: true, kitap: "2026-11-17.8" }) }), "kemal", "kanal_paylasimi", { kod: "3701" }, T0);
   assert.equal(baskaBaski.izin, false);
   const hayir = await venomKapisi(ortam({ venom: venom({ izin: false, kitap: S, neden: "son satır yok", sorunlar: ["son satır yok"] }) }), "kemal", "kanal_paylasimi", { kod: "3701", yazi: "x" }, T0);
@@ -176,7 +180,7 @@ test("TEK DEFTER (kural 107): yapılan iş 'ne — neden — hangi kural (kitap 
   const env = ortam();
   const kapi = await isKurali(env, "kemal", "kanal_paylasimi", T0);
   await defterKural(env, "kemal", "3701 kanala paylaşıldı (mesaj 12)", { kod: "3701", neden: "Kamil gruba koduyla attı, Venom onayladı", kapi });
-  assert.equal(defter(env)[0], "3701 kanala paylaşıldı (mesaj 12) — neden: Kamil gruba koduyla attı, Venom onayladı — kural 113, 114, 116, 117, 125 (kitap 2026-12-28.4)");
+  assert.equal(defter(env)[0], "3701 kanala paylaşıldı (mesaj 12) — neden: Kamil gruba koduyla attı, Venom onayladı — kural 113, 114, 116, 117, 125 (kitap 2026-12-28.5)");
   assert.ok(defter(env)[0].length <= 300); // defter satırı kesilmeden sığar
   kitapBellegiSil();
 });
@@ -223,82 +227,144 @@ test("KAMİL'İN YAZISI: kod, renk, beden her yazılışta anlaşılır (TR / RU
   assert.equal(renkCevir("koyu haki").ru, "тёмный хаки");
 });
 
-test("ALT YAZI (kural 117, Patron'un 28 Aralık kalıbı): ✦ VOLONTE ROSE ✦ · kod; EN + FR + RU; renk sadece yazıldıysa; kendi denetiminden geçer", () => {
-  const y5068 = altYaziGrup(grupYazisiCoz("Code : 5068 / Size 44-46-48-50"));
-  assert.equal(y5068, [
-    "✦ VOLONTE ROSE ✦ · 5068",
-    "EN · Sizes 44-46-48-50 · Wholesale",
-    "FR · Tailles 44-46-48-50 · Vente en gros",
-    "RU · Размеры 44-46-48-50 · Опт",
-  ].join("\n"));
-  assert.deepEqual(kanalLint(y5068, { kod: "5068" }), { ok: true, sorunlar: [] });
-  assert.equal(emojiSayisi(y5068), 0);
-  const y = altYaziGrup(grupYazisiCoz("3701 siyah kırmızı 38-44")); // Kamil renk yazdıysa: her dil satırında bedenden önce
+test("ALT YAZI (kural 117 — yeni paylaşım tasarımı): Patron'un kalıbıyla BİREBİR; EN kalın + FR italik, alıntı kutusu, imza; Rusça / emoji / etiket / çizgi yok", () => {
+  const cumle = { en: "All white. All eyes on you.", fr: "Tout en blanc. Tous les regards sur vous." };
+  const y = altYaziGrup({ kod: "5079", renkler: [{ en: "white", fr: "blanc" }], bedenler: "44-46-48-50", cumle, parca: "Jumpsuit & Blazer" });
   assert.equal(y, [
-    "✦ VOLONTE ROSE ✦ · 3701",
-    "EN · Black, red · Sizes 38-44 · Wholesale",
-    "FR · Noir, rouge · Tailles 38-44 · Vente en gros",
-    "RU · Чёрный, красный · Размеры 38-44 · Опт",
+    "<b>All white. All eyes on you.</b>",
+    "<i>Tout en blanc. Tous les regards sur vous.</i>",
+    "",
+    "<blockquote><b>Nº 5079</b> · Jumpsuit &amp; Blazer",
+    "White · Blanc",
+    "44 – 46 – 48 – 50</blockquote>",
+    "",
+    "<b>VOLONTE ROSE</b> · <i>Live your life</i>",
+    "Laleli, Istanbul · Wholesale · Vente en gros",
   ].join("\n"));
-  assert.deepEqual(kanalLint(y, { kod: "3701" }), { ok: true, sorunlar: [] });
-  assert.match(altYaziGrup(grupYazisiCoz("3702 bej 46-52")), /EN · Beige · Sizes 46-52 · Wholesale/);
-  assert.equal(altYaziGrup({ kod: "3701", renkler: [], bedenler: "38-44" }).split("\n")[1], "EN · Sizes 38-44 · Wholesale"); // renk yoksa renk yazılmaz
+  assert.equal(htmlDuz(y), "All white. All eyes on you.\nTout en blanc. Tous les regards sur vous.\n\nNº 5079 · Jumpsuit & Blazer\nWhite · Blanc\n44 – 46 – 48 – 50\n\nVOLONTE ROSE · Live your life\nLaleli, Istanbul · Wholesale · Vente en gros"); // Patron'un metni
+  assert.deepEqual(kanalLint(y, { kod: "5079" }), { ok: true, sorunlar: [] });
+  assert.equal(emojiSayisi(y), 0); assert.ok(!/[а-яё]/i.test(y)); assert.ok(!/Réf|Couleur|Tailles|✦|—{2}/.test(y));
+  assert.equal(modelYazisi({ kod: "5079", renkler: [], bedenler: "44-46-48-50", okuma: { parca: "Jumpsuit & Blazer", renkler: [{ en: "white", fr: "blanc" }], cumle } }), y); // kayıttan aynı yazı çıkar
+  // İki beden grubu alt alta; seri sadece Kamil yazdıysa kutuda
+  const iki = altYaziGrup({ ...grupYazisiCoz("5080 siyah 36-38-40-42 / 44-46-48-50 seri 4"), cumle: { en: "Black never asks permission.", fr: "Le noir ne demande jamais." }, parca: "Dress" });
+  assert.equal(iki.split("\n").slice(3, 8).join("\n"), "<blockquote><b>Nº 5080</b> · Dress\nBlack · Noir\n36 – 38 – 40 – 42\n44 – 46 – 48 – 50\nSeries of 4 · Série de 4</blockquote>");
+  assert.deepEqual(kanalLint(iki, { kod: "5080" }), { ok: true, sorunlar: [] });
+  assert.ok(!altYaziGrup({ ...grupYazisiCoz("5080 siyah 36-38-40-42"), cumle: { en: "Black never asks permission.", fr: "Le noir ne demande jamais." } }).includes("Series")); // yazılmadıysa seri yok (uydurulmaz)
+  assert.match(altYaziGrup(grupYazisiCoz("5081 44-46 seri 1-2-2-1")), /44 – 46\nSeries 1-2-2-1 · Série 1-2-2-1<\/blockquote>/);
+  // Fotoğraf okunamadıysa: vurucu cümle yok; kutu ve imza kalır. Renk sadece biliniyorsa.
+  const kisa = altYaziGrup(grupYazisiCoz("Code : 5068 / Size 44-46-48-50"));
+  assert.equal(kisa, "<blockquote><b>Nº 5068</b>\n44 – 46 – 48 – 50</blockquote>\n\n<b>VOLONTE ROSE</b> · <i>Live your life</i>\nLaleli, Istanbul · Wholesale · Vente en gros");
+  assert.deepEqual(kanalLint(kisa, { kod: "5068" }), { ok: true, sorunlar: [] });
+  assert.match(altYaziGrup(grupYazisiCoz("3701 siyah kırmızı 38-44")), /<b>Nº 3701<\/b>\nBlack &amp; Red · Noir &amp; Rouge\n38 – 44<\/blockquote>/); // çok renk: " & " ile
   assert.equal(altYaziGrup({ kod: "3701", renkler: ["gökkuşağı"], bedenler: "38-44" }), null); // bilinmeyen renk uydurulmaz
   assert.equal(altYaziGrup({ kod: null, renkler: ["siyah"], bedenler: "38-44" }), null);
   assert.equal(altYaziGrup({ kod: "3701", renkler: [], bedenler: null }), null);
-  // Sipariş bağlantısı yazıda değil düğmede (Patron, 28 Aralık). Satır istenirse tek ayarla geri gelir ve denetim onu arar.
-  assert.equal(SIPARIS_SATIRI_VAR, false);
-  assert.equal(SIPARIS_SATIRI, `Order: ${SIPARIS_WA.replace("https://", "")}`); // sitedeki / koddaki sipariş hattıyla aynı
-  const satirli = altYaziGrup(grupYazisiCoz("3701 siyah 38-44"), { siparisSatiri: true });
-  assert.equal(satirli.split("\n").pop(), SIPARIS_SATIRI);
-  assert.deepEqual(kanalLint(satirli, { kod: "3701", siparisSatiri: true }), { ok: true, sorunlar: [] });
-  assert.match(kanalLint(y, { kod: "3701", siparisSatiri: true }).sorunlar.join("|"), /son satır/);
-  assert.equal(MARKA, "VOLONTE ROSE"); assert.equal(KANAL_ADRESI, "t.me/volonte_official");
+  assert.equal(altYaziGrup({ kod: "3701", renkler: [], bedenler: "38-44", cumle: { en: "Only English.", fr: "" } }), null); // tek dilli cümle yazılmaz
+  assert.equal(MARKA, "VOLONTE ROSE"); assert.equal(SLOGAN, "Live your life"); assert.equal(ADRES_SATIRI, "Laleli, Istanbul · Wholesale · Vente en gros"); assert.equal(KANAL_ADRESI, "t.me/volonte_official");
+  assert.equal(SIPARIS_YENI, SIPARIS_WA); // sitedeki / koddaki sipariş hattıyla aynı
 });
 
-test("DÜĞMELER (kural 125): tam iki düğme — sipariş (WhatsApp, model koduyla) ve site; Instagram yok; albümde düğmeli kısa satır", () => {
-  const d = kanalDugmeleri("5068");
+test("GRUP YAZISI: iki beden grubu (alt alta), seri sadece yazıldıysa; tek liste sıralanır; yapay zekâ yok", () => {
+  const b = (y) => { const z = grupYazisiCoz(y); return [z.kod, z.bedenler, JSON.stringify(z.seri || null)]; };
+  assert.deepEqual(b("5079 36-38-40-42 / 44-46-48-50"), ["5079", "36-38-40-42 / 44-46-48-50", "null"]);
+  assert.deepEqual(b("5079\n36-38-40-42\n44-46-48-50"), ["5079", "36-38-40-42 / 44-46-48-50", "null"]);
+  assert.deepEqual(b("5079 44/46/48/50"), ["5079", "44-46-48-50", "null"]); // "/" ile yazılmış TEK liste: iki grup sayılmaz
+  assert.deepEqual(b("5079 seri 4 44-46-48-50"), ["5079", "44-46-48-50", '{"n":4}']);
+  assert.deepEqual(b("5079 44-46-48-50 4'lü seri"), ["5079", "44-46-48-50", '{"n":4}']);
+  assert.deepEqual(b("5079 44-46-48-50 seri 1-2-2-1"), ["5079", "44-46-48-50", '{"oran":"1-2-2-1"}']);
+  assert.deepEqual(b("5079 seri 44-46-48-50"), ["5079", "44-46-48-50", "null"]); // "seri" + bedenler: seri sayısı uydurulmaz
+});
+
+test("VURUCU CÜMLE (kural 117): tek satır, en fazla 8 kelime; cansız söz, kumaş, fiyat, abartı, başka marka, rakam, ünlem, emoji yok; son paylaşımların cümlesi / kalıbı tekrar etmez", () => {
+  const iyi = { en: "All white. All eyes on you.", fr: "Tout en blanc. Tous les regards sur vous." };
+  assert.equal(cumleSorunu(iyi), null);
+  const s = (en, fr = iyi.fr, onceki = []) => cumleSorunu({ en, fr }, onceki);
+  assert.match(s("One two three four five six seven eight nine."), /8 kelimeden uzun \(EN: 9\)/);
+  assert.equal(s("One two three four five six seven eight."), null);
+  assert.match(s("Timeless and yours."), /cansız söz var \("Timeless"\)/); assert.match(s("Quiet, elegant power."), /cansız söz var \("elegant"\)/);
+  assert.match(s("A soft depth of red."), /cansız söz var \("soft depth"\)/); assert.match(s("A calm tone for you."), /cansız söz var \("calm tone"\)/);
+  assert.match(s(iyi.en, "Une allure élégante, la vôtre."), /cansız söz var/);
+  assert.match(s("Pure silk, pure you."), /kumaş \/ malzeme adı var \("silk"\)/); assert.match(s(iyi.en, "Tout en soie, tout en vous."), /kumaş \/ malzeme adı var/);
+  assert.match(s("The cheapest way to shine."), /abartı sözü var/); assert.match(s("Guaranteed to turn heads."), /abartı sözü var/);
+  assert.match(s("Better than Black Rose."), /başka marka/);
+  assert.match(s("Yours for 25 $ only."), /fiyat var/); assert.match(s("Model 5079 is here."), /rakam var/);
+  assert.match(s("All eyes on you!"), /ünlem var/); assert.match(s("All eyes on you ✨"), /emoji var/); assert.match(s("ALWAYS the first look."), /büyük harfle yazılmış söz var/);
+  assert.match(s("Белый — это ты."), /Rusça var/); assert.match(s("Line one.\nLine two."), /tek satır değil/);
+  assert.match(s("", iyi.fr), /vurucu cümle eksik \(EN\)/); assert.match(s(iyi.en, ""), /vurucu cümle eksik \(FR\)/);
+  // Tekrar: aynı cümle ya da aynı kalıp (sözlerin çoğu ortak)
+  const onceki = [{ kod: "5079", en: iyi.en, fr: iyi.fr }];
+  assert.match(s(iyi.en, "Autre phrase ici.", onceki), /tekrar ediyor/);
+  assert.match(s("All black. All eyes on you.", "Le noir attire tous les regards.", onceki), /son paylaşımlardaki bir cümleyi \/ kalıbı tekrar ediyor/);
+  assert.equal(s("Walk in. Own the room.", "Entrez. La pièce est à vous.", onceki), null);
+  assert.equal(cumleBenzer("All white. All eyes on you.", "all white, all eyes on you"), true); assert.equal(cumleBenzer("Walk in. Own the room.", "All white. All eyes on you."), false);
+  // Parça adı
+  assert.equal(parcaSorunu("Jumpsuit & Blazer"), null); assert.equal(parcaSorunu(""), null);
+  assert.match(parcaSorunu("Silk Dress"), /kumaş/); assert.match(parcaSorunu("A very long piece name with many words here"), /çok uzun/); assert.match(parcaSorunu("Dress 2"), /izinsiz işaret/);
+});
+
+test("DÜĞMELER (kural 125): üç sıra — 🛒 Order KOD · WhatsApp | 💬 Ask price + 🌐 Website | 📢 WhatsApp Channel; hazır mesajlar; Instagram yok; albümde düğmeli kısa mesaj", () => {
+  const d = kanalDugmeleri("5079");
   assert.deepEqual(d, { inline_keyboard: [
-    [{ text: "💬 Order on WhatsApp", url: "https://wa.me/905362390091?text=Hello%20%2F%20Bonjour%2C%205068%20%3F" }],
-    [{ text: "🌐 Website", url: "https://wearvolonte.com" }],
+    [{ text: "🛒 Order 5079 · WhatsApp", url: "https://wa.me/905362390091?text=Hello%2C%20I%20want%20to%20order%20model%205079" }],
+    [{ text: "💬 Ask price", url: "https://wa.me/905362390091?text=Hello%2C%20what%20is%20the%20price%20of%20model%205079%3F" }, { text: "🌐 Website", url: "https://wearvolonte.com" }],
+    [{ text: "📢 WhatsApp Channel", url: "https://whatsapp.com/channel/0029VbDEqne3mFY4XGJsvC0b" }],
   ] });
-  assert.deepEqual(dugmeDenetimi(d), { ok: true, sorunlar: [] });
-  assert.equal(kanalDugmeleri(null).inline_keyboard[0][0].url, "https://wa.me/905362390091");
+  assert.equal(decodeURIComponent(d.inline_keyboard[0][0].url.split("text=")[1]), "Hello, I want to order model 5079");
+  assert.equal(decodeURIComponent(d.inline_keyboard[1][0].url.split("text=")[1]), "Hello, what is the price of model 5079?");
+  assert.deepEqual(dugmeDenetimi(d, { kod: "5079" }), { ok: true, sorunlar: [] });
+  // Website: modelin kendi sayfası; yoksa wearvolonte.com — ikisi de geçer
+  const sayfa = kanalDugmeleri("5079", { sayfa: true });
+  assert.equal(sayfa.inline_keyboard[1][1].url, "https://www.wearvolonte.com/#model/5079");
+  assert.deepEqual(dugmeDenetimi(sayfa, { kod: "5079" }), { ok: true, sorunlar: [] });
   assert.ok(!JSON.stringify(d).toLowerCase().includes("instagram"));
-  assert.equal(albumNotu("5068"), "<b>Order 5068</b>");
-  const boz = (f) => { const k = JSON.parse(JSON.stringify(d)); f(k.inline_keyboard); return dugmeDenetimi(k).sorunlar.join(" | "); };
-  assert.match(boz((k) => k.push([{ text: "📸 Instagram", url: "https://instagram.com/x" }])), /düğme sayısı 2 değil \(3\)/);
+  assert.equal(albumNotu("5079"), "<b>Order 5079</b>");
+  assert.equal(dugmeAdlari("5079"), "🛒 Order 5079 · WhatsApp · 💬 Ask price · 🌐 Website · 📢 WhatsApp Channel");
+  const boz = (f, kod = "5079") => { const k = JSON.parse(JSON.stringify(d)); f(k.inline_keyboard); return dugmeDenetimi(k, { kod }).sorunlar.join(" | "); };
+  assert.match(boz((k) => k.push([{ text: "📸 Instagram", url: "https://instagram.com/x" }])), /düğme sayısı 4 değil \(5\)/);
   assert.match(boz((k) => { k[0][0].url = "https://wa.me/900000000000"; }), /sipariş düğmesi kurala uymuyor/);
-  assert.match(boz((k) => { k[1][0].url = "https://t.me/Volonteroseoffical"; }), /site düğmesi kurala uymuyor/);
+  assert.match(boz((k) => { k[1][0].url = "https://wa.me/900000000000?text=x"; }), /fiyat düğmesi kurala uymuyor/);
+  assert.match(boz((k) => { k[1][1].url = "https://t.me/Volonteroseoffical"; }), /site düğmesi kurala uymuyor/);
+  assert.match(boz((k) => { k[1][1].url = "https://www.wearvolonte.com/#model/9999"; }), /site düğmesi kurala uymuyor/); // başka modelin sayfası
+  assert.match(boz((k) => { k[2][0].url = "https://whatsapp.com/channel/BASKA"; }), /WhatsApp kanalı düğmesi kurala uymuyor/);
   assert.match(boz((k) => { k[0][0].text = "ORDER NOW"; }), /sipariş düğmesi kurala uymuyor/);
-  assert.match(dugmeDenetimi(null).sorunlar.join("|"), /düğme sayısı 2 değil \(0\)/);
+  assert.match(boz((k) => { k[0].push(k[1].pop()); }), /düğme sıraları kurala uymuyor/);
+  assert.match(boz(() => {}, "5080"), /sipariş düğmesi kurala uymuyor/); // düğmeler başka modelin koduyla
+  assert.match(dugmeDenetimi(null, { kod: "5079" }).sorunlar.join("|"), /düğme sayısı 4 değil \(0\)/);
+  assert.match(dugmeDenetimi(d, {}).sorunlar.join("|"), /model kodu yok/);
 });
 
-test("DENETİM (kural 102, 117): abartı, bağırma, 3'ten fazla emoji, başka marka, fiyat, eksik dil, eksik marka, izinsiz bağlantı yakalanır", () => {
-  const iyi = altYaziGrup(grupYazisiCoz("3701 siyah 38-44"));
+test("DENETİM (kural 102, 117): kalıptan sapma, Rusça, emoji, etiket sözü, ayırıcı çizgi, abartı, başka marka, fiyat, bağlantı, eksik imza / kutu / beden yakalanır", () => {
+  const iyi = altYaziGrup({ kod: "3701", renkler: ["siyah"], bedenler: "38-44", cumle: { en: "Black never asks permission.", fr: "Le noir ne demande jamais." }, parca: "Dress" });
+  assert.deepEqual(kanalLint(iyi, { kod: "3701" }), { ok: true, sorunlar: [] });
   const boz = (f) => kanalLint(f(iyi), { kod: "3701" }).sorunlar.join(" | ");
-  assert.match(boz((y) => y.replace("Wholesale", "Wholesale, cheapest in Istanbul")), /abartı sözü var \("cheapest"\)/);
-  assert.match(boz((y) => y.replace("Vente en gros", "Vente en gros, garantie")), /abartı sözü var/);
-  assert.match(boz((y) => y.replace("Опт", "Опт, последний шанс")), /abartı sözü var/);
-  assert.match(boz((y) => `EN UCUZ\n${y}`), /abartı sözü var/);
-  assert.match(boz((y) => y.replace("Wholesale", "WHOLESALE")), /"Wholesale" yok.*büyük harfle yazılmış söz var \("WHOLESALE"\)/);
-  assert.match(boz((y) => y.replace("Опт", "ОПТОМ")), /büyük harfle yazılmış söz var \("ОПТОМ"\)/);
-  assert.match(boz((y) => `🔥🔥✨💃 ${y}`), /emoji 3'ten fazla \(4\)/);
-  assert.equal(boz((y) => `✨🖤✨ ${y}`), ""); // 3 emoji serbest
+  assert.match(boz((y) => y.replace("Black never asks permission.", "The cheapest black in Istanbul.")), /abartı sözü var \("cheapest"\)/);
+  assert.match(boz((y) => y.replace("Le noir ne demande jamais.", "Le noir, garantie de style.")), /abartı sözü var/);
+  assert.match(boz((y) => y.replace("Black never asks permission.", "Timeless black, always yours.")), /cansız söz var/);
+  assert.match(boz((y) => y.replace("Black never asks permission.", "Black velvet never asks.")), /kumaş \/ malzeme adı var/);
+  assert.match(boz((y) => y.replace("Black never asks permission.", "Black never asks for permission from anyone at all.")), /8 kelimeden uzun/);
+  assert.match(boz((y) => y.replace("Le noir ne demande jamais.", "Чёрный не спрашивает.")), /Rusça var/);
+  assert.match(boz((y) => y.replace("Black never asks", "🖤 Black never asks")), /emoji var/);
+  assert.match(boz((y) => y.replace("Black · Noir", "Couleur: Black · Noir")), /etiket sözü var \("Couleur"\)/);
+  assert.match(boz((y) => y.replace("38 – 44", "Tailles 38 – 44")), /etiket sözü var|beden yok/);
+  assert.match(boz((y) => y.replace("\n\n<blockquote>", "\n──────────\n<blockquote>")), /ayırıcı çizgi var/);
+  assert.match(boz((y) => y.replace("<b>VOLONTE ROSE</b>", "✦ <b>VOLONTE ROSE</b>")), /ayırıcı çizgi var|imza satırı/);
   assert.match(boz((y) => y.replace("VOLONTE ROSE", "VOLONTE ROSE x Black Rose")), /başka marka/);
-  assert.match(boz((y) => y.replace("VOLONTE ROSE", "VOLONTE")), /marka adı \(VOLONTE ROSE\) yok/);
+  assert.match(boz((y) => y.replace("<b>VOLONTE ROSE</b>", "<b>VOLONTE</b>")), /imza satırı \("VOLONTE ROSE · Live your life"\) yok/);
+  assert.match(boz((y) => y.replace("Live your life", "Live your best life")), /imza satırı/);
   assert.match(boz((y) => y.replace("Wholesale", "Wholesale 25 $")), /fiyat var/);
-  assert.match(boz((y) => y.replace("Wholesale", "Wholesale 1200 TL")), /fiyat var/);
-  assert.match(boz((y) => y.split("\n").filter((s) => !s.startsWith("RU")).join("\n")), /Rusça satır yok/);
-  assert.match(boz((y) => y.split("\n").filter((s) => !s.startsWith("FR")).join("\n")), /Fransızca satır yok/);
-  assert.match(boz((y) => y.replace("Sizes 38-44 · ", "")), /beden yok/);
-  assert.equal(boz((y) => y.replace("Black · ", "")), ""); // renk zorunlu değil
+  assert.match(boz((y) => y.replace("\nLaleli, Istanbul · Wholesale · Vente en gros", "")), /son satır "Laleli, Istanbul · Wholesale · Vente en gros" değil/);
+  assert.match(boz((y) => y.replace("\n38 – 44", "")), /beden yok/);
+  assert.equal(boz((y) => y.replace("\nBlack · Noir", "")), ""); // renk zorunlu değil
+  assert.equal(boz((y) => y.replace(" · Dress", "")), ""); // parça adı zorunlu değil
+  assert.match(boz((y) => y.replace("<blockquote>", "").replace("</blockquote>", "")), /bilgi kutusu \(alıntı\) yok/);
+  assert.match(boz((y) => y.split("\n").slice(1).join("\n")), /vurucu cümle iki satır değil/); // sadece Fransızca kaldı
+  assert.match(boz((y) => y.replace("<b>Black never asks permission.</b>", "Black never asks permission.")), /biçimi kurala uymuyor/);
   assert.match(boz((y) => `${y}\nOrder: wa.me/900000000000`), /izinsiz bağlantı/);
-  assert.match(boz((y) => `${y}\ninstagram.com/volonte`), /izinsiz bağlantı/);
-  assert.match(boz((y) => y.replace("Wholesale", "Wholesale t.me/Volonteroseoffical")), /başka marka \/ eski kanal adı var.*izinsiz bağlantı/);
+  assert.match(boz((y) => y.replace("Wholesale ·", "Wholesale t.me/Volonteroseoffical ·")), /başka marka \/ eski kanal adı var.*izinsiz bağlantı/);
+  assert.match(boz((y) => y.replace("<i>Le noir", "<a href=\"x\">Le noir")), /izinsiz biçim etiketi var/);
+  assert.match(boz((y) => y.replace("Black never asks permission.", "Black never asks permission!")), /ünlem var/);
   assert.match(kanalLint(iyi, { kod: "3702" }).sorunlar.join("|"), /model kodu yok/);
   assert.match(kanalLint("", {}).sorunlar[0], /yazı boş/);
-  assert.equal(boz((y) => y.replace("· 3701", "· 3701 · t.me/volonte_official")), ""); // kendi kanal adresi serbest
   assert.equal(emojiSayisi("🇹🇷🇫🇷 ab ✨"), 3);
 });
 

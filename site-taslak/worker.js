@@ -52,7 +52,7 @@ async function yeniVeri(env) {
   return (Array.isArray(l) ? l : []).map((u) => {
     const fotolar = (u.fotolar || []).filter((f) => /^yeni\/\d{3,6}\/[\w-]+\.jpg$/.test(f));
     return {
-      d: 1, kod: kirp(u.kod, 6), baslik: "", kategori: "", bedenler: kirp(u.bedenler, 60),
+      d: 1, kod: kirp(u.kod, 6), baslik: kirp(u.baslik, 60), kategori: "", bedenler: kirp(u.bedenler, 60),
       renkler: (u.renkler || []).slice(0, 6).map((r) => ({ en: kirp(r && r.en, 40), fr: kirp(r && r.fr, 40), ru: kirp(r && r.ru, 40) })),
       aciklama: { en: kirp(u.aciklama && u.aciklama.en, 400), fr: kirp(u.aciklama && u.aciklama.fr, 400), ru: kirp(u.aciklama && u.aciklama.ru, 400) },
       temiz: fotolar, fotolar, videolar: (u.videolar || []).filter((v) => /^yeni\/\d{3,6}\/[\w-]+\.mp4$/.test(v)), eklenme: u.eklenme || null,

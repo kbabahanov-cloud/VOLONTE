@@ -1,17 +1,18 @@
 // KANAL YAZISI — YENİ DÜZEN (28 Aralık 2026, Patron — kitap kural 102, 114–117). Saf işlevler: yapay zekâ YOK, ağ YOK, maliyet 0.
 //  • grupYazisiCoz : Kamil'in fotoğraf grubuna yazdığı satırı çözer (kod, renk, beden). Eksik varsa neyin eksik olduğunu söyler.
-//  • altYaziGrup   : kanal alt yazısını Patron'un kalıbıyla kurar (28 Aralık): "✦ VOLONTE ROSE ✦ · kod" + EN / FR / RU (beden, "Wholesale").
-//                    Renk SADECE Kamil yazdıysa eklenir; yazmadıysa renk yoktur, uydurulmaz.
-//  • kanalDugmeleri: her paylaşımın altındaki iki düğme ("💬 Order on WhatsApp", "🌐 Website"); albümde düğmeler albümün altındaki kısa satırda.
+//  • altYaziGrup   : kanal alt yazısını Patron'un YENİ PAYLAŞIM TASARIMIYLA kurar (28 Aralık gece): sadece İngilizce + Fransızca;
+//                    vurucu cümle (EN kalın, FR italik) · alıntı kutusu (Nº kod · parça, renk, beden, seri) · imza ve adres satırı.
+//                    Renk Kamil yazdıysa onunki, yazmadıysa fotoğraftan okunan; ikisi de yoksa renk satırı yoktur. Hiçbir bilgi uydurulmaz.
+//  • kanalDugmeleri: her paylaşımın altındaki üç sıra düğme (sipariş · fiyat sor + site · WhatsApp kanalı); albümde düğmeler albümün altındaki kısa mesajda.
 //  • kanalLint     : kanala gidecek HER yazıyı denetler (Kemal göndermeden önce, Venom onaylamadan önce — iki yerde aynı işlev).
 //  • paylasimSirasi / paylasimZamani : günde 4–5 model (üst sınır 12), 09:00–21:00, arası en az 60 dk, hepsi paylaşılmadan tekrar yok.
 // Sipariş hattı herkese açık numaradır (sitede ve kanalda yazar); kişi kimliği / özel numara bu dosyada YOKTUR.
 export const MARKA = "VOLONTE ROSE";
 export const KANAL_ADRESI = "t.me/volonte_official";
 export const SIPARIS_WA = "https://wa.me/905362390091", SITE_ADRESI = "https://wearvolonte.com";
-export const SIPARIS_SATIRI = "Order: wa.me/905362390091";
-// Yazının son satırı sipariş satırı mı olsun? Patron kararı (28 Aralık): sipariş bağlantısı DÜĞMEDE; yazıda sipariş satırı YOK.
-export const SIPARIS_SATIRI_VAR = false;
+export const SLOGAN = "Live your life", ADRES_SATIRI = "Laleli, Istanbul · Wholesale · Vente en gros";
+export const WA_KANAL = "https://whatsapp.com/channel/0029VbDEqne3mFY4XGJsvC0b"; // markanın WhatsApp kanalı (herkese açık)
+export const sitedekiSayfa = (kod) => `https://www.wearvolonte.com/#model/${String(kod).replace(/\D/g, "")}`; // modelin sitedeki kendi sayfası
 export const GUNLUK_HEDEF = 5, GUNLUK_UST_SINIR = 12, ARALIK_DK = 60, SAAT_BAS = 9, SAAT_BIT = 21;
 
 // renk: [EN, FR, RU] — anahtar Türkçe; Kamil Türkçe, Rusça, İngilizce ya da Fransızca yazabilir (hepsi tanınır). Bilinmeyen renk UYDURULMAZ.
@@ -68,6 +69,19 @@ export function renkCevir(r) {
 
 const PARA = /[$€₺₽£]\s?\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s?(?:[$€₺₽£]|usd|eur|euro|tl|try|dolar|dollars?|руб|rub)(?![\p{L}])/giu;
 const HARF_BEDEN = /(?<![\p{L}\d])(xxs|xs|s|m|l|xl|xxl|2xl|3xl|4xl|5xl|std|standart|standard|tek beden|one size|oversize)(?![\p{L}\d])/giu;
+// Seri bilgisi (Patron, 28 Aralık gece: "seri bilgisi sadece Kamil yazdıysa kutuya eklenir"). Sadece iki açık yazılış tanınır:
+//  "seri 4" / "4'lü seri" / "seri 4 adet" → { n: 4 } (2–12);  "seri 1-2-2-1" → { oran: "1-2-2-1" } (bedene düşen adet). Başka yazılış: eklenmez (uydurulmaz).
+const SERI_AD = "(?:seri(?:si|li|lı)?|series|s[ée]rie|сери[яи])";
+const SERI_ORAN = new RegExp(`(?<![\\p{L}])${SERI_AD}(?![\\p{L}])\\D{0,4}((?:\\d\\s*[-–]\\s*){1,7}\\d)(?![\\d-])`, "iu");
+const SERI_SONRA = new RegExp(`(?<![\\p{L}])${SERI_AD}(?![\\p{L}])\\D{0,4}(\\d{1,2})(?!\\d)(?!\\s*[-–]\\s*\\d)(?:\\s*'?\\s*(?:l[iıuü]k?|adet|pcs|parça|шт)(?![\\p{L}]))?`, "iu");
+const SERI_ONCE = new RegExp(`(?<![\\d-])(\\d{1,2})\\s*'?\\s*(?:l[iıuü]k?|adet|pcs|parça|шт)?\\s*${SERI_AD}(?![\\p{L}])`, "iu");
+function seriCoz(y) {
+  const o = SERI_ORAN.exec(y);
+  if (o) return { oran: o[1].replace(/\s*[-–]\s*/g, "-"), ham: o[0] };
+  for (const k of [SERI_SONRA, SERI_ONCE]) { const m = k.exec(y), n = m ? Number(m[1]) : 0; if (n >= 2 && n <= 12) return { n, ham: m[0] }; }
+  return null;
+}
+const GRUP_AYIRICI = /\n|\/|\||;|\+|&|(?<![\p{L}])(?:ve|and|et|и)(?![\p{L}])/u;
 // Kamil'in yazısı → { kod, kodlar, renkler: [{anahtar,en,fr,ru}], bedenler, eksik: ["kod" | "tek_kod" | "renk" | "beden"], bilinmeyen: [kelime], renkIsaretli }
 // Kod: 3–6 haneli sayı ("3701", "Code : 5068", "#3701", "арт 3701"). Beden: iki haneli sayılar (30–60; "Size 44-46-48-50") ya da harf bedenler.
 // Renk ZORUNLU DEĞİL (Patron, 28 Aralık): yazılmadıysa eksik sayılmaz. Sadece "renk: …" diye yazılıp anlaşılamadıysa eksik sayılır (sorulur, uydurulmaz).
@@ -79,13 +93,20 @@ export function grupYazisiCoz(metin) {
   let kalan = ham;
   for (const k of kodlar) kalan = kalan.replace(new RegExp(`(?<!\\d)${k}(?!\\d)`, "g"), " ");
   kalan = kalan.replace(PARA, " "); // "45 $" beden değildir (fiyat alt yazıya da girmez)
-  const sayilar = [...kalan.matchAll(/(?<!\d)(\d{2})(?!\d)/g)].map((m) => Number(m[1])).filter((n) => n >= 30 && n <= 60);
+  const seri = seriCoz(kalan);
+  if (seri) kalan = kalan.replace(seri.ham, " "); // seri sayıları beden değildir
+  const bedenSayilari = (y) => [...new Set([...y.matchAll(/(?<!\d)(\d{2})(?!\d)/g)].map((m) => Number(m[1])).filter((n) => n >= 30 && n <= 60))].sort((a, b) => a - b);
+  const sayilar = bedenSayilari(kalan);
   const harfler = [...kalan.matchAll(HARF_BEDEN)].map((m) => m[1].toLocaleUpperCase("en"));
-  const bedenler = sayilar.length ? [...new Set(sayilar)].sort((a, b) => a - b).join("-") : harfler.length ? [...new Set(harfler)].join("-") : null;
+  // İki beden grubu (Patron, 28 Aralık gece: "iki beden grubu varsa alt alta"): Kamil grupları ayrı satıra ya da "/" ile ayırıp yazdıysa
+  // ("36-38-40-42 / 44-46-48-50") gruplar " / " ile saklanır. Her grupta en az iki beden yoksa (örn. "44/46/48/50") tek gruptur.
+  const gruplar = [...new Set(kalan.split(GRUP_AYIRICI).map((x) => bedenSayilari(x).join("-")).filter(Boolean))];
+  const ikiGrup = gruplar.length >= 2 && gruplar.length <= 3 && gruplar.every((x) => x.includes("-")) && new Set(gruplar.join("-").split("-")).size === gruplar.join("-").split("-").length;
+  const bedenler = sayilar.length ? (ikiGrup ? gruplar.join(" / ") : sayilar.join("-")) : harfler.length ? [...new Set(harfler)].join("-") : null;
   kalan = kalan.replace(/(?<!\d)\d{2}(?!\d)/g, " ").replace(HARF_BEDEN, " ");
   const kelimeler = sade(kalan).replace(/[#№:;,.()\[\]{}|/\\+&*_=<>!?"“”«»–—]/g, " ").split(/\s+/).filter(Boolean)
     .flatMap((w) => (sozluk(w) || !w.includes("-") ? [w] : w.split("-"))).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean); // "siyah-beyaz" iki renk; "тёмно-синий" tek renk
-  const ATLA = new Set(["kod", "kodu", "code", "model", "модель", "арт", "артикул", "art", "renk", "renkler", "color", "colour", "colors", "couleur", "цвет", "цвета", "beden", "bedenler", "size", "sizes", "taille", "tailles", "размер", "размеры", "ve", "and", "et", "и", "yeni", "new", "новый", "новая", "yok", "none", "нет", "sans", "pcs", "adet", "seri", "-"]);
+  const ATLA = new Set(["kod", "kodu", "code", "model", "модель", "арт", "артикул", "art", "renk", "renkler", "color", "colour", "colors", "couleur", "цвет", "цвета", "beden", "bedenler", "size", "sizes", "taille", "tailles", "размер", "размеры", "ve", "and", "et", "и", "yeni", "new", "новый", "новая", "yok", "none", "нет", "sans", "pcs", "adet", "seri", "serisi", "series", "serie", "série", "серия", "lü", "lu", "li", "lı", "luk", "lük", "parça", "шт", "-"]);
   const renkler = [], bilinmeyen = [];
   for (let i = 0; i < kelimeler.length; i++) {
     if (ATLA.has(kelimeler[i]) || ATLA.has(duz(kelimeler[i])) || /^\d+$/.test(kelimeler[i])) continue;
@@ -99,59 +120,86 @@ export function grupYazisiCoz(metin) {
   if (!kodlar.length) eksik.push("kod"); else if (kodlar.length > 1) eksik.push("tek_kod");
   if (!renkler.length && renkIsaretli && bilinmeyen.length) eksik.push("renk");
   if (!bedenler) eksik.push("beden");
-  return { kod, kodlar, renkler, bedenler, eksik, bilinmeyen, renkIsaretli };
+  return { kod, kodlar, renkler, bedenler, seri: seri ? (seri.oran ? { oran: seri.oran } : { n: seri.n }) : null, eksik, bilinmeyen, renkIsaretli };
 }
 
-// Kanal alt yazısı (kural 117). İki biçim:
-//  • cumle verilmişse (Patron, 28 Aralık gece — Kemal fotoğraftan okudu): ilk satır marka + kod; sonra her dil için bir cümle
-//    (parça + renk uyumu) ve altında beden satırı. Kod ve beden Kamil'in yazısından gelir; yapay zekâ onlara dokunmaz.
-//  • cumle yoksa (fotoğraf okunamadı / yapay zekâ kapalı): eski kısa kalıp; renk sadece Kamil yazdıysa eklenir.
-const basHarf = (y) => (y ? y.charAt(0).toLocaleUpperCase("ru") + y.slice(1) : y);
-export const CUMLE_EN_FAZLA = 160;
-export function altYaziGrup({ kod, renkler, bedenler, cumle }, { siparisSatiri = SIPARIS_SATIRI_VAR } = {}) {
-  if (cumle) {
-    const c = { en: String(cumle.en || "").trim(), fr: String(cumle.fr || "").trim(), ru: String(cumle.ru || "").trim() };
-    if (!kod || !bedenler || !c.en || !c.fr || !c.ru) return null;
-    return [
-      `✦ ${MARKA} ✦ · ${kod}`, "",
-      `EN · ${c.en}`, `Sizes ${bedenler} · Wholesale`, "",
-      `FR · ${c.fr}`, `Tailles ${bedenler} · Vente en gros`, "",
-      `RU · ${c.ru}`, `Размеры ${bedenler} · Опт`,
-      ...(siparisSatiri ? [SIPARIS_SATIRI] : []),
-    ].join("\n");
-  }
+// =====================================================================================================================
+// KANAL ALT YAZISI — YENİ PAYLAŞIM TASARIMI (Patron, 28 Aralık 2026 gece — kural 117). Sadece İngilizce + Fransızca; Rusça YOK.
+//   <b>All white. All eyes on you.</b>                      vurucu cümle, İngilizce (kalın)
+//   <i>Tout en blanc. Tous les regards sur vous.</i>        vurucu cümle, Fransızca (italik)
+//   (boş satır)
+//   <blockquote><b>Nº 5079</b> · Jumpsuit & Blazer          alıntı kutusu: numara kalın · parça adı
+//   White · Blanc                                           renk (EN · FR)
+//   44 – 46 – 48 – 50</blockquote>                          beden (iki grup varsa alt alta); seri sadece Kamil yazdıysa
+//   (boş satır)
+//   <b>VOLONTE ROSE</b> · <i>Live your life</i>             imza
+//   Laleli, Istanbul · Wholesale · Vente en gros            adres
+// Ayırıcı çizgi, "Réf. / Couleur / Tailles" etiketi ve emoji YOK. Yazı Telegram'a HTML biçimiyle (parse_mode: "HTML") gider.
+// Kod, beden ve seri Kamil'in yazısından gelir; yapay zekâ onlara dokunmaz. Cümle yoksa (fotoğraf okunamadı) kutu ve imza kalır.
+// =====================================================================================================================
+const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Biçim etiketleri atılmış düz yazı (denetim, site ve karşılaştırma bununla yapılır).
+export const htmlDuz = (s) => String(s || "").replace(/<\/?(?:b|i|blockquote)>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+export const duzSatirlar = (s) => htmlDuz(s).split("\n").map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+const ilkBuyuk = (y) => (y ? y.charAt(0).toLocaleUpperCase("en") + y.slice(1) : "");
+export const bedenSatirlari = (bedenler) => String(bedenler || "").split(" / ").map((g) => g.split("-").map((x) => x.trim()).filter(Boolean).join(" – ")).filter(Boolean);
+export const renkSatiri = (renkler) => { const r = (renkler || []).filter((x) => x && x.en && x.fr); return r.length ? `${r.map((x) => ilkBuyuk(x.en)).join(" & ")} · ${r.map((x) => ilkBuyuk(x.fr)).join(" & ")}` : ""; };
+export const seriSatiri = (seri) => (seri && seri.oran ? `Series ${seri.oran} · Série ${seri.oran}` : seri && seri.n ? `Series of ${seri.n} · Série de ${seri.n}` : "");
+export const KELIME_EN_FAZLA = 8, CUMLE_EN_FAZLA = 90;
+export const kelimeSayisi = (y) => String(y || "").trim().split(/\s+/).filter((w) => /[\p{L}\d]/u.test(w)).length;
+
+// cumle: { en, fr } (yoksa vurucu cümle yazılmaz) · parca: İngilizce parça adı ("Jumpsuit & Blazer"; yoksa yazılmaz) · renkler: [{ en, fr }] ya da renk adları
+export function altYaziGrup({ kod, renkler, bedenler, cumle = null, parca = "", seri = null }) {
   const r = (renkler || []).map((x) => (typeof x === "string" ? renkCevir(x) : x));
-  if (!kod || !bedenler || r.some((x) => !x)) return null;
-  const renk = (dil) => (r.length ? `${basHarf(r.map((x) => x[dil]).join(", "))} · ` : "");
+  const k = String(kod || "").replace(/\D/g, ""), c = cumle ? { en: String(cumle.en || "").trim(), fr: String(cumle.fr || "").trim() } : null;
+  if (!k || !bedenler || r.some((x) => !x) || (c && (!c.en || !c.fr))) return null;
+  const kutu = [`<b>Nº ${k}</b>${String(parca || "").trim() ? ` · ${esc(String(parca).trim())}` : ""}`, esc(renkSatiri(r)), ...bedenSatirlari(bedenler).map(esc), esc(seriSatiri(seri))].filter(Boolean);
   return [
-    `✦ ${MARKA} ✦ · ${kod}`,
-    `EN · ${renk("en")}Sizes ${bedenler} · Wholesale`,
-    `FR · ${renk("fr")}Tailles ${bedenler} · Vente en gros`,
-    `RU · ${renk("ru")}Размеры ${bedenler} · Опт`,
-    ...(siparisSatiri ? [SIPARIS_SATIRI] : []),
+    ...(c ? [`<b>${esc(c.en)}</b>`, `<i>${esc(c.fr)}</i>`, ""] : []),
+    `<blockquote>${kutu.join("\n")}</blockquote>`, "",
+    `<b>${MARKA}</b> · <i>${SLOGAN}</i>`,
+    ADRES_SATIRI,
   ].join("\n");
 }
-// Modelin kaydından alt yazı (Kemal yazar, Venom AYNI kayıttan yeniden kurup karşılaştırır): fotoğraftan okunan cümle varsa onunla.
-export const modelYazisi = (m) => (m && m.okuma && m.okuma.cumle
-  ? altYaziGrup({ kod: m.kod, bedenler: m.bedenler, cumle: m.okuma.cumle })
-  : altYaziGrup({ kod: m && m.kod, renkler: ((m && m.renkler) || []).map(renkCevir), bedenler: m && m.bedenler }));
-// Sitede renk kendi yerinde görünür: Kamil yazdıysa onun rengi, yazmadıysa fotoğraftan okunan renk. [{ en, fr, ru }]
+// Sitede ve yazıda renk: Kamil yazdıysa onun rengi, yazmadıysa fotoğraftan okunan renk. [{ en, fr, ru? }]
 export const modelRenkleri = (m) => { const k = ((m && m.renkler) || []).map(renkCevir).filter(Boolean); return k.length ? k : ((m && m.okuma && m.okuma.renkler) || []); };
+// Modelin kaydından alt yazı (Kemal yazar, Venom AYNI kayıttan yeniden kurup karşılaştırır).
+export const modelYazisi = (m) => (m ? altYaziGrup({ kod: m.kod, bedenler: m.bedenler, renkler: modelRenkleri(m), cumle: (m.okuma && m.okuma.cumle) || null, parca: (m.okuma && m.okuma.parca) || "", seri: m.seri || null }) : null);
 // Yazının kısa özeti: Kamil'in onayladığı yazı ile kanala giden yazının AYNI olduğu bununla denetlenir.
 export function yaziOzeti(s) { let h = 5381, g = 52711; const t = String(s || ""); for (let i = 0; i < t.length; i++) { const k = t.charCodeAt(i); h = ((h * 33) ^ k) >>> 0; g = ((g * 33) ^ k) >>> 0; g = (g + h) >>> 0; } return h.toString(36) + g.toString(36); }
-// Düğmeler (eski Kemal'in tarzı: üstte sipariş, altta site; WhatsApp model koduyla hazır yazıyla açılır). Instagram düğmesi YOK (Patron onayına kadar).
-export const hazirYazi = (kod) => `Hello / Bonjour, ${kod} ?`;
-export const DUGME_SIPARIS = "💬 Order on WhatsApp", DUGME_SITE = "🌐 Website";
-// site: false → sadece sipariş düğmesi (Patron, 28 Aralık gece: "Website düğmesi site hazır olunca konsun, sonradan eklensin").
-export const kanalDugmeleri = (kod, { site = true } = {}) => ({ inline_keyboard: [[{ text: DUGME_SIPARIS, url: kod ? `${SIPARIS_WA}?text=${encodeURIComponent(hazirYazi(kod))}` : SIPARIS_WA }], ...(site ? [[{ text: DUGME_SITE, url: SITE_ADRESI }]] : [])] });
-export const albumNotu = (kod) => `<b>Order ${String(kod).replace(/\D/g, "")}</b>`; // albüme düğme konamaz: albümün hemen altına düğmeli tek kısa satır
-// Düğme denetimi: sipariş düğmesi her zaman; site düğmesi site hazırsa şart, hazır değilse YOK. Başka bağlantı (Instagram dahil) yok.
-export function dugmeDenetimi(d, { site = true } = {}) {
-  const l = ((d && d.inline_keyboard) || []).flat(), sorunlar = [], n = site ? 2 : 1;
-  if (l.length !== n) sorunlar.push(`düğme sayısı ${n} değil (${l.length})`);
-  const [a, b] = l;
-  if (!a || a.text !== DUGME_SIPARIS || !(a.url === SIPARIS_WA || String(a.url).startsWith(`${SIPARIS_WA}?text=`))) sorunlar.push("sipariş düğmesi kurala uymuyor");
-  if (site && (!b || b.text !== DUGME_SITE || b.url !== SITE_ADRESI)) sorunlar.push("site düğmesi kurala uymuyor");
+
+// ---------- DÜĞMELER (kural 125 — Patron, 28 Aralık gece) ----------
+//  1. sıra: 🛒 Order KOD · WhatsApp  (hazır mesaj: "Hello, I want to order model KOD")
+//  2. sıra: 💬 Ask price (hazır mesaj: "Hello, what is the price of model KOD?") | 🌐 Website (modelin kendi sayfası; yoksa wearvolonte.com)
+//  3. sıra: 📢 WhatsApp Channel
+export const siparisYazisi = (kod) => `Hello, I want to order model ${kod}`;
+export const fiyatYazisi = (kod) => `Hello, what is the price of model ${kod}?`;
+const wa = (yazi) => `${SIPARIS_WA}?text=${encodeURIComponent(yazi)}`;
+export const dugmeSiparis = (kod) => `🛒 Order ${kod} · WhatsApp`;
+export const DUGME_FIYAT = "💬 Ask price", DUGME_SITE = "🌐 Website", DUGME_WA_KANAL = "📢 WhatsApp Channel";
+// sayfa: true → Website düğmesi modelin sitedeki kendi sayfasına gider (model siteye girdikten sonra); değilse ana sayfaya.
+export function kanalDugmeleri(kod, { sayfa = false } = {}) {
+  const k = String(kod || "").replace(/\D/g, "");
+  return { inline_keyboard: [
+    [{ text: dugmeSiparis(k), url: wa(siparisYazisi(k)) }],
+    [{ text: DUGME_FIYAT, url: wa(fiyatYazisi(k)) }, { text: DUGME_SITE, url: sayfa ? sitedekiSayfa(k) : SITE_ADRESI }],
+    [{ text: DUGME_WA_KANAL, url: WA_KANAL }],
+  ] };
+}
+export const albumNotu = (kod) => `<b>Order ${String(kod).replace(/\D/g, "")}</b>`; // albüme düğme konamaz: albümün hemen altına düğmeli tek kısa mesaj
+export const dugmeAdlari = (kod) => kanalDugmeleri(kod).inline_keyboard.flat().map((x) => x.text).join(" · ");
+// Düğme denetimi: tam üç sıra, dört düğme, yazıları ve adresleri kuraldaki gibi. Başka düğme ya da bağlantı (Instagram dahil) yok.
+export function dugmeDenetimi(d, { kod = null } = {}) {
+  const sira = ((d && d.inline_keyboard) || []).map((x) => (Array.isArray(x) ? x : [x])), l = sira.flat(), sorunlar = [], k = String(kod || "").replace(/\D/g, "");
+  if (!k) return { ok: false, sorunlar: ["düğmeler için model kodu yok"] };
+  const b = kanalDugmeleri(k).inline_keyboard.flat();
+  if (l.length !== 4) sorunlar.push(`düğme sayısı 4 değil (${l.length})`);
+  if (sira.map((x) => x.length).join("-") !== "1-2-1") sorunlar.push("düğme sıraları kurala uymuyor (1 · 2 · 1)");
+  const ayni = (x, y) => Boolean(x && x.text === y.text && x.url === y.url);
+  if (!ayni(l[0], b[0])) sorunlar.push("sipariş düğmesi kurala uymuyor");
+  if (!ayni(l[1], b[1])) sorunlar.push("fiyat düğmesi kurala uymuyor");
+  if (!(l[2] && l[2].text === DUGME_SITE && (l[2].url === SITE_ADRESI || l[2].url === sitedekiSayfa(k)))) sorunlar.push("site düğmesi kurala uymuyor");
+  if (!ayni(l[3], b[3])) sorunlar.push("WhatsApp kanalı düğmesi kurala uymuyor");
   return { ok: sorunlar.length === 0, sorunlar };
 }
 
@@ -172,37 +220,15 @@ const KUMAS = [
 const BASKA_MARKA = [/black\s*rose/i, /blackrose/i, /бл[эе]к\s*ро[уз]/i, /volonteroseoffic/i];
 const BUYUK_SERBEST = new Set(["VOLONTE", "ROSE"]);
 const FIYAT = [/[$€₺₽£]\s?\d/, /\d\s?(?:[$€₺₽£]|usd|eur|euro|tl|try|dolar|dollars?|руб|rub)(?![\p{L}])/iu];
+// Herkesin kullandığı / cansız sözler (Patron, 28 Aralık gece): vurucu cümlede YOK.
+const CANSIZ = [/\belegan(?:t|tly|ce)\b/i, /[ée]l[ée]gan(?:te?s?|ce|mment)(?![\p{L}])/iu, /\btimeless/i, /intemporel/i, /soft depth/i, /calm tone/i, /\bsophisticat/i, /sophistiqu/i, /\bclassy\b/i, /\bstylish\b/i, /\bstunning\b/i, /\bgorgeous\b/i, /\bmust[- ]have\b/i, /\beffortless/i];
 export const emojiSayisi = (s) => (String(s || "").match(/\p{Regional_Indicator}{2}|\p{Extended_Pictographic}/gu) || []).filter((x) => !/^[#*0-9©®™]$/.test(x)).length;
-// Dönüş: { ok, sorunlar: [tek satırlık Türkçe sebep] }. kod verilirse yazıda o kod aranır. Renk zorunlu değildir.
-export function kanalLint(metin, { kod = null, siparisSatiri = SIPARIS_SATIRI_VAR } = {}) {
-  const s = String(metin || ""), sorunlar = [];
-  const satirlar = s.split("\n").map((x) => x.trim()).filter(Boolean);
-  if (!satirlar.length) return { ok: false, sorunlar: ["yazı boş"] };
-  if (siparisSatiri && satirlar[satirlar.length - 1] !== SIPARIS_SATIRI) sorunlar.push(`son satır "${SIPARIS_SATIRI}" değil`);
-  if (!s.includes(MARKA)) sorunlar.push(`marka adı (${MARKA}) yok`);
-  if (kod ? !new RegExp(`(?<!\\d)${String(kod).replace(/\D/g, "")}(?!\\d)`).test(s) : !/(?<!\d)\d{3,6}(?!\d)/.test(s.split(SIPARIS_SATIRI).join(""))) sorunlar.push("model kodu yok");
-  if (!/\bWholesale\b/.test(s)) sorunlar.push("\"Wholesale\" yok");
-  if (!/\bSizes?\b[\s:]*\S/.test(s)) sorunlar.push("beden yok (EN)");
-  if (!/\bTailles?\b[\s:]*\S/.test(s)) sorunlar.push("Fransızca satır yok");
-  if (!/[а-яё]{3,}/i.test(s)) sorunlar.push("Rusça satır yok");
-  for (const k of ABARTI) { const m = k.exec(s); if (m) { sorunlar.push(`abartı sözü var ("${m[0]}")`); break; } }
-  for (const k of BASKA_MARKA) { const m = k.exec(s); if (m) { sorunlar.push(`başka marka / eski kanal adı var ("${m[0]}")`); break; } }
-  const yabanciLink = [...s.matchAll(/(?:t\.me|telegram\.me|wa\.me|instagram\.com|tiktok\.com)\/[^\s)]*/gi)].map((m) => m[0]).filter((l) => l.toLowerCase() !== KANAL_ADRESI && `Order: ${l}` !== SIPARIS_SATIRI);
-  if (yabanciLink.length) sorunlar.push(`izinsiz bağlantı var (${yabanciLink[0].slice(0, 40)})`);
-  const bagiran = (s.match(/(?<![\p{L}])[\p{Lu}]{4,}(?![\p{L}])/gu) || []).filter((w) => !BUYUK_SERBEST.has(w));
-  if (bagiran.length) sorunlar.push(`büyük harfle yazılmış söz var ("${bagiran[0]}")`);
-  if (emojiSayisi(s) > 3) sorunlar.push(`emoji 3'ten fazla (${emojiSayisi(s)})`);
-  if (FIYAT.some((k) => k.test(s))) sorunlar.push("fiyat var");
-  for (const k of KUMAS) { const m = k.exec(s); if (m) { sorunlar.push(`kumaş / malzeme adı var ("${m[0]}")`); break; } }
-  if (/#[\p{L}\d_]+/u.test(s)) sorunlar.push("etiket (#) var");
-  if (s.includes("!")) sorunlar.push("ünlem var");
-  const uzun = satirlar.find((x) => /^(EN|FR|RU) · /.test(x) && x.length > CUMLE_EN_FAZLA + 5);
-  if (uzun) sorunlar.push(`cümle çok uzun (${uzun.length} > ${CUMLE_EN_FAZLA})`);
-  if (s.length > 1024) sorunlar.push(`yazı çok uzun (${s.length} > 1024)`);
-  return { ok: sorunlar.length === 0, sorunlar };
-}
+const BAGLANTI = /(?:https?:\/\/|www\.|(?:t|telegram|wa)\.me\/|instagram\.com|tiktok\.com|whatsapp\.com)\S*/i;
+const bagiran = (s) => (String(s || "").match(/(?<![\p{L}])[\p{Lu}]{4,}(?![\p{L}])/gu) || []).filter((w) => !BUYUK_SERBEST.has(w));
+const BEDEN_SATIRI = /^(?:\d{2}|[A-Z0-9]{1,8}(?: [A-Z]+)?)(?:\s*[–-]\s*(?:\d{2}|[A-Z0-9]{1,8}(?: [A-Z]+)?))*$/;
+export const bedenSatiriMi = (x) => BEDEN_SATIRI.test(String(x || "").trim());
 
-// Serbest metin yasakları (kural 102, 117): site yazısı ve kanalda sonradan düzeltilen yazı için — abartı, başka marka, fiyat, kumaş.
+// Serbest metin yasakları (kural 102, 117): vurucu cümle, parça adı, site yazısı ve kanalda sonradan düzeltilen yazı için — abartı, başka marka, fiyat, kumaş.
 export function metinYasaklari(metin) {
   const s = String(metin || ""), sorunlar = [];
   for (const k of ABARTI) { const m = k.exec(s); if (m) { sorunlar.push(`abartı sözü var ("${m[0]}")`); break; } }
@@ -210,6 +236,85 @@ export function metinYasaklari(metin) {
   if (FIYAT.some((k) => k.test(s))) sorunlar.push("fiyat var");
   for (const k of KUMAS) { const m = k.exec(s); if (m) { sorunlar.push(`kumaş / malzeme adı var ("${m[0]}")`); break; } }
   return sorunlar;
+}
+// İki cümle birbirine benziyor mu ("son 30 paylaşımdaki cümle ve kalıplar tekrar etmesin"): aynı yazı ya da sözlerin çoğu ortak (aynı kalıp).
+const sozler = (y) => new Set(String(y || "").toLocaleLowerCase("en").replace(/[^\p{L}\d\s']/gu, " ").split(/\s+/).filter(Boolean));
+export function cumleBenzer(a, b) {
+  const x = sozler(a), y = sozler(b);
+  if (!x.size || !y.size) return false;
+  let ortak = 0; for (const w of x) if (y.has(w)) ortak++;
+  return ortak / (x.size + y.size - ortak) >= 0.6;
+}
+// Vurucu cümlenin (bir dil ya da { en, fr }) kurala uymayan ilk yanı; uyuyorsa null. onceki: [{ en, fr }] — son paylaşımların cümleleri.
+export function cumleSorunu(c, onceki = []) {
+  for (const dil of ["en", "fr"]) {
+    const y = String((c && c[dil]) || "").trim(), ad = dil.toUpperCase();
+    if (!y) return `vurucu cümle eksik (${ad})`;
+    if (/\n/.test(y)) return `vurucu cümle tek satır değil (${ad})`;
+    if (kelimeSayisi(y) > KELIME_EN_FAZLA) return `vurucu cümle ${KELIME_EN_FAZLA} kelimeden uzun (${ad}: ${kelimeSayisi(y)})`;
+    if (y.length > CUMLE_EN_FAZLA) return `vurucu cümle çok uzun (${ad}: ${y.length} > ${CUMLE_EN_FAZLA})`;
+    for (const k of CANSIZ) { const m = k.exec(y); if (m) return `cansız söz var ("${m[0]}")`; }
+    const yasak = metinYasaklari(y); if (yasak.length) return yasak[0];
+    if (/[а-яё]/i.test(y)) return "Rusça var (sadece İngilizce + Fransızca)";
+    if (emojiSayisi(y)) return "vurucu cümlede emoji var";
+    if (y.includes("!")) return "ünlem var";
+    if (/\d/.test(y)) return "vurucu cümlede rakam var";
+    if (/#[\p{L}\d_]+/u.test(y)) return "etiket (#) var";
+    if (BAGLANTI.test(y)) return "bağlantı var";
+    if (bagiran(y).length) return `büyük harfle yazılmış söz var ("${bagiran(y)[0]}")`;
+    if (/[<>]/.test(y)) return "vurucu cümlede izinsiz işaret var";
+    const tekrar = (onceki || []).find((o) => o && cumleBenzer(y, o[dil]));
+    if (tekrar) return `son paylaşımlardaki bir cümleyi / kalıbı tekrar ediyor ("${String(tekrar[dil]).slice(0, 40)}")`;
+  }
+  return null;
+}
+// Parça adı ("Jumpsuit & Blazer"): kısa, İngilizce, kumaş / abartı / marka yok. Uymuyorsa sebep; uyuyorsa null.
+export function parcaSorunu(p) {
+  const y = String(p || "").trim();
+  if (!y) return null;
+  if (y.length > 40 || kelimeSayisi(y) > 5 || /\n/.test(y)) return "parça adı çok uzun";
+  if (!/^[\p{L}][\p{L} &'-]*$/u.test(y)) return "parça adında izinsiz işaret var";
+  const yasak = metinYasaklari(y); if (yasak.length) return `parça adı: ${yasak[0]}`;
+  for (const k of CANSIZ) { const m = k.exec(y); if (m) return `parça adı: cansız söz var ("${m[0]}")`; }
+  if (bagiran(y).length) return "parça adında büyük harfle yazılmış söz var";
+  return null;
+}
+// Kanala gidecek HER yazının denetimi. Dönüş: { ok, sorunlar: [tek satırlık Türkçe sebep] }. kod verilirse kutuda o kod aranır.
+export function kanalLint(metin, { kod = null } = {}) {
+  const ham = String(metin || ""), s = htmlDuz(ham), sorunlar = [], satirlar = duzSatirlar(ham);
+  if (!satirlar.length) return { ok: false, sorunlar: ["yazı boş"] };
+  if ((ham.match(/<[^>]*>/g) || []).some((e) => !/^<\/?(?:b|i|blockquote)>$/.test(e))) sorunlar.push("izinsiz biçim etiketi var");
+  const k = kod ? String(kod).replace(/\D/g, "") : null;
+  const no = satirlar.findIndex((x) => /^Nº \d{3,6}(?: · .+)?$/.test(x));
+  if (no < 0 || (k && !new RegExp(`^Nº ${k}(?: · |$)`).test(satirlar[no]))) sorunlar.push("model kodu yok");
+  if (!/<blockquote><b>Nº \d{3,6}<\/b>/.test(ham) || !/<\/blockquote>/.test(ham)) sorunlar.push("bilgi kutusu (alıntı) yok");
+  const n = satirlar.length, imza = `${MARKA} · ${SLOGAN}`;
+  if (satirlar[n - 2] !== imza || !ham.includes(`<b>${MARKA}</b> · <i>${SLOGAN}</i>`)) sorunlar.push(`imza satırı ("${imza}") yok`);
+  if (satirlar[n - 1] !== ADRES_SATIRI) sorunlar.push(`son satır "${ADRES_SATIRI}" değil`);
+  const ust = no < 0 ? [] : satirlar.slice(0, no), kutu = no < 0 ? [] : satirlar.slice(no, Math.max(no + 1, n - 2));
+  if (ust.length !== 0 && ust.length !== 2) sorunlar.push("vurucu cümle iki satır değil (İngilizce + Fransızca)");
+  if (ust.length === 2) {
+    const c = cumleSorunu({ en: ust[0], fr: ust[1] });
+    if (c) sorunlar.push(c);
+    if (!ham.startsWith("<b>") || !/<\/b>\n<i>[^\n]*<\/i>\n\n<blockquote>/.test(ham)) sorunlar.push("vurucu cümlenin biçimi kurala uymuyor (İngilizce kalın, Fransızca italik)");
+  }
+  if (!kutu.slice(1).some((x) => BEDEN_SATIRI.test(x))) sorunlar.push("beden yok");
+  if (no >= 0) { const p = parcaSorunu(satirlar[no].split(" · ").slice(1).join(" · ")); if (p) sorunlar.push(p); }
+  const etiket = kutu.map((x) => /(?<![\p{L}])(r[ée]f|couleurs?|colou?rs?|tailles?|sizes?)(?![\p{L}])/iu.exec(x)).find(Boolean);
+  if (etiket) sorunlar.push(`etiket sözü var ("${etiket[0]}")`);
+  if (/[─━═▬_=~*•]{3,}|✦|(?:^|\n)\s*[-–—]{2,}\s*(?:\n|$)/.test(s)) sorunlar.push("ayırıcı çizgi var");
+  if (/[а-яё]/i.test(s)) sorunlar.push("Rusça var (sadece İngilizce + Fransızca)");
+  if (emojiSayisi(s)) sorunlar.push(`yazıda emoji var (${emojiSayisi(s)})`);
+  for (const r of ABARTI) { const m = r.exec(s); if (m) { sorunlar.push(`abartı sözü var ("${m[0]}")`); break; } }
+  for (const r of BASKA_MARKA) { const m = r.exec(s); if (m) { sorunlar.push(`başka marka / eski kanal adı var ("${m[0]}")`); break; } }
+  for (const r of KUMAS) { const m = r.exec(s); if (m) { sorunlar.push(`kumaş / malzeme adı var ("${m[0]}")`); break; } } // KUMAŞ YAZILMAZ: yazının hiçbir yerinde (renk satırı dahil)
+  const link = BAGLANTI.exec(s);
+  if (link) sorunlar.push(`izinsiz bağlantı var (${link[0].slice(0, 40)})`);
+  if (FIYAT.some((r) => r.test(s))) sorunlar.push("fiyat var");
+  if (/#[\p{L}\d_]+/u.test(s)) sorunlar.push("etiket (#) var");
+  if (s.includes("!")) sorunlar.push("ünlem var");
+  if (s.length > 1024) sorunlar.push(`yazı çok uzun (${s.length} > 1024)`);
+  return { ok: sorunlar.length === 0, sorunlar: [...new Set(sorunlar)] };
 }
 
 // ---------- Sıra ve saat (kural 116) ----------

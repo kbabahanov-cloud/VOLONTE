@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { siteYazisi, siteKaydi, siteSorunlari, siteTemiz, duzeltmeRenkleri } from "./site-yazi.js";
+import { altYaziGrup, htmlDuz } from "./kanal-yazi.js";
 
 const SITE = fileURLToPath(new URL("../site-taslak/", import.meta.url));
 execFileSync("python3", [join(SITE, "derle.py")], { stdio: "pipe" });
@@ -101,21 +102,25 @@ test("SİTE SAYFASI: derlenen sayfada Black Rose yazısı, eski kanal linki ve i
   for (const var_ of [/telegram: "https:\/\/t\.me\/volonte_official"/, /siparisNo: "905362390091"/, /bilgiNo: "905362390091"/, /New collection coming soon/, /Nouvelle collection bientôt/, /<span>VOLONTE<\/span><span>ROSE<\/span>/, /© \$\{new Date\(\)\.getFullYear\(\)\} VOLONTE ROSE</, /class="model-yazi"/, /t\("colour"\)/]) assert.match(D_SAYFA, var_);
 });
 
-test("SİTE YAZISI (kural 119): alt yazıdan AYNEN ayrılır — cümle açıklamaya, beden beden yerine; başlık, düğme, bağlantı, etiket girmez; kısa kalıpta cümle yoktur; yasak söz yakalanır", () => {
-  const cumle = "✦ VOLONTE ROSE ✦ · 3701\n\nEN · Ivory blazer set with gold buttons — quiet, confident elegance.\nSizes 38-40-42 · Wholesale\n\nFR · Ensemble blazer ivoire aux boutons dorés — une élégance sereine.\nTailles 38-40-42 · Vente en gros\n\nRU · Костюм с жакетом цвета айвори.\nРазмеры 38-40-42 · Опт";
-  assert.deepEqual(siteYazisi(cumle), { aciklama: { en: "Ivory blazer set with gold buttons — quiet, confident elegance.", fr: "Ensemble blazer ivoire aux boutons dorés — une élégance sereine.", ru: "Костюм с жакетом цвета айвори." }, bedenler: "38-40-42" });
-  const kisa = "✦ VOLONTE ROSE ✦ · 3701\nEN · Black, red · Sizes 38-44 · Wholesale\nFR · Noir, rouge · Tailles 38-44 · Vente en gros\nRU · Чёрный, красный · Размеры 38-44 · Опт";
-  assert.deepEqual(siteYazisi(kisa), { aciklama: { en: "", fr: "", ru: "" }, bedenler: "38-44" });
-  assert.deepEqual(siteYazisi("✦ VOLONTE ROSE ✦ · 5068\nEN · Sizes S-M-L · Wholesale\nFR · Tailles S-M-L · Vente en gros\nRU · Размеры S-M-L · Опт").bedenler, "S-M-L");
-  assert.equal(siteYazisi(""), null); assert.equal(siteYazisi("✦ VOLONTE ROSE ✦ · 5068"), null);
-  // kanalda elle yazılmış serbest yazı: başlık ve Telegram'a özel kısım atılır
-  assert.deepEqual(siteYazisi("✦ VOLONTE ROSE ✦ · 3701\nA calm ivory set. #new t.me/volonte_official @volonte\nSizes 38-44 · Wholesale"), { aciklama: { en: "A calm ivory set.", fr: "A calm ivory set.", ru: "A calm ivory set." }, bedenler: "38-44" });
-  assert.equal(siteTemiz("Soft set 💬 Order on WhatsApp https://wa.me/905362390091 🌐 Website #etiket"), "Soft set");
-  // kayıt: kod, renk, beden kendi alanlarında; renk Kemal'in okumasından ya da Kamil'in yazdığından
-  const m = { kod: "3701", yazi: cumle, bedenler: "38-40-42", renkler: [], okuma: { renkler: [{ en: "ivory", fr: "ivoire", ru: "айвори", anahtar: "x" }] } };
-  const k = siteKaydi(m, { fotolar: ["yeni/3701/1-1.jpg"], eklenme: "t" });
-  assert.deepEqual(k, { kod: "3701", bedenler: "38-40-42", renkler: [{ en: "ivory", fr: "ivoire", ru: "айвори" }], aciklama: siteYazisi(cumle).aciklama, fotolar: ["yeni/3701/1-1.jpg"], videolar: [], eklenme: "t" });
+test("SİTE YAZISI (kural 119, yeni paylaşım tasarımı): alt yazıdan ayrılır — AYNI vurucu cümle açıklamaya, parça adı başlığa, beden beden yerine; imza, adres, düğme, bağlantı girmez; cümlesiz kalıpta açıklama boştur; yasak söz yakalanır", () => {
+  const C = { en: "All white. All eyes on you.", fr: "Tout en blanc. Tous les regards sur vous." };
+  const cumle = altYaziGrup({ kod: "5079", renkler: ["beyaz"], bedenler: "36-38-40-42 / 44-46-48-50", cumle: C, parca: "Jumpsuit & Blazer" });
+  const beklenen = { aciklama: { en: C.en, fr: C.fr, ru: "" }, baslik: "Jumpsuit & Blazer", bedenler: "36-38-40-42 / 44-46-48-50" }; // Rusça yok: site o dilde İngilizceyi gösterir
+  assert.deepEqual(siteYazisi(cumle), beklenen);
+  assert.deepEqual(siteYazisi(htmlDuz(cumle)), beklenen); // kanalda düzeltilen yazı Telegram'dan DÜZ gelir: sonuç aynı
+  const kisa = altYaziGrup({ kod: "3701", renkler: ["siyah", "kırmızı"], bedenler: "38-44" }); // cümlesiz kalıp: kutu + imza
+  assert.deepEqual(siteYazisi(kisa), { aciklama: { en: "", fr: "", ru: "" }, baslik: "", bedenler: "38-44" });
+  assert.equal(siteYazisi(altYaziGrup({ kod: "5068", renkler: [], bedenler: "S-M-L" })).bedenler, "S-M-L");
+  assert.equal(siteYazisi(""), null); assert.equal(siteYazisi("VOLONTE ROSE · Live your life"), null);
+  // kanalda elle yazılmış serbest yazı: Telegram'a özel kısım, kod satırı ve imza atılır
+  assert.deepEqual(siteYazisi("A calm ivory set. #new t.me/volonte_official @volonte\nNº 3701\n38 – 44\nVOLONTE ROSE · Live your life"), { aciklama: { en: "A calm ivory set.", fr: "", ru: "" }, baslik: "", bedenler: "38-44" });
+  assert.equal(siteTemiz("Soft set 🛒 Order 5079 · WhatsApp https://wa.me/905362390091 🌐 Website #etiket"), "Soft set");
+  // kayıt: kod, parça adı, renk, beden kendi alanlarında; renk Kemal'in okumasından ya da Kamil'in yazdığından
+  const m = { kod: "5079", yazi: cumle, bedenler: "36-38-40-42 / 44-46-48-50", renkler: ["beyaz"], okuma: { parca: "Jumpsuit & Blazer", renkler: [{ en: "white", fr: "blanc" }], cumle: C } };
+  const k = siteKaydi(m, { fotolar: ["yeni/5079/1-1.jpg"], eklenme: "t" });
+  assert.deepEqual(k, { kod: "5079", baslik: "Jumpsuit & Blazer", bedenler: "36-38-40-42 / 44-46-48-50", renkler: [{ en: "white", fr: "blanc", ru: "белый" }], aciklama: { en: C.en, fr: C.fr, ru: "" }, fotolar: ["yeni/5079/1-1.jpg"], videolar: [], eklenme: "t" });
   assert.deepEqual(siteSorunlari(k), []);
+  for (const yok of ["VOLONTE ROSE", "Live your life", "Laleli", "Wholesale", "Vente en gros", "Nº", "wa.me", "WhatsApp", "Order", "<b>", "blockquote"]) assert.ok(!JSON.stringify(k).includes(yok), `site kaydında "${yok}" olmamalı (imza, adres ve düğmeler siteye girmez)`);
   assert.deepEqual(siteKaydi({ kod: "3701", yazi: kisa, bedenler: "38-44", renkler: ["siyah", "kırmızı"] }).renkler.map((r) => r.en), ["black", "red"]);
   // düzeltmede yazıdan çıkarılan renk yerinden de çıkar; yazıda hiç geçmeyen renk kalır
   assert.deepEqual(duzeltmeRenkleri([{ en: "ivory" }, { en: "gold" }], "Ivory set with gold buttons.", "Ivory set.").map((r) => r.en), ["ivory"]);
@@ -126,5 +131,8 @@ test("SİTE YAZISI (kural 119): alt yazıdan AYNEN ayrılır — cümle açıkla
   assert.match(bozuk("Ivory set, 45 $."), /fiyat var/); assert.match(bozuk("Ivory set, best price."), /abartı sözü/); assert.match(bozuk("Black Rose ivory set."), /başka marka/);
   assert.match(bozuk("Ivory set t.me/volonte_official"), /Telegram'a özel kısım var \(EN\)/); assert.match(bozuk("x".repeat(401)), /çok uzun \(EN: 401 > 400\)/);
   assert.match(siteSorunlari({ ...k, kod: "", bedenler: "" }).join(" | "), /model kodu yok \| beden yok/);
+  assert.match(bozuk("Laleli, Istanbul · Wholesale"), /imza \/ adres var \(EN\)/); // imza ve adres siteye girmez
+  assert.match(siteSorunlari({ ...k, baslik: "VOLONTE ROSE set" }).join(" | "), /site başlığı \(parça adı\) kurala uymuyor/);
+  assert.match(siteSorunlari({ ...k, baslik: "Silk Blazer" }).join(" | "), /site kaydı: kumaş \/ malzeme adı var/);
   assert.deepEqual(siteSorunlari(null), ["site yazısı çıkarılamadı"]);
 });
