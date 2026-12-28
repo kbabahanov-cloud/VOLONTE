@@ -170,6 +170,7 @@ Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satır
 122. Venom, Kemal ve Selin'in toplam yapay zekâ harcaması günde 3 $'ı geçerse botlar yapay zekâ işini durdurur ve Venom Patron'a sorar.
 123. Bot anahtarları sadece Cloudflare'de gizli olarak durur; hiçbir dosyaya, GitHub'a ya da rapora yazılmaz.
 124. Black Rose mağaza köprüsü açık kalır ama verisi sadece ayrı ve salt-okunur arşive yazılır; botların stoğuna, raporlarına ve kararlarına karışmaz. Vegawin'e hiçbir şey yazılmaz.
+BEKLEYEN İŞ (28 Aralık 2026, Patron): Kemal'in Venom bağlantısı GEÇİCİ olarak kaldırıldı (Venom'un yeni anahtarı henüz gelmedi). Venom yeni anahtarıyla uyanınca Kemal yeniden Venom'a bağlanır. Kural aynen geçerli: her paylaşım Venom'dan geçer (kural 109); Venom bağlanana kadar Kemal kanala paylaşım YAPAMAZ.
 
 ## İŞ TABLOSU
 Botlar bu tabloyu kodla okur (kural 106). Her satır: iş | bot | AÇIK ya da KAPALI | dayandığı kurallar | kim karar verir (rutin: bot kuralı okuyup yapar; venom: Venom'un kapısından geçer; patron: Patron'un kararı gerekir).
