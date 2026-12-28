@@ -102,6 +102,7 @@ export async function selinAdimi(c, a) {
   const idx = await a.idxAl(c);
   await duzeltmeAdimi(c, a, idx);
   const bekler = (k) => idx[k].sth && c.simdi - idx[k].sth < ((idx[k].stn || 0) >= DENEME ? 3600 : 120);
+  if (c.kilit && c.kilit.dur) return; // Patron paylaşımı durdurdu: siteye YENİ model girmez (sitedekilere dokunulmaz; kanaldaki düzeltme yukarıda işlendi)
   const sira = Object.keys(idx).filter((k) => idx[k].son && !idx[k].st && !bekler(k)).sort((x, y) => idx[x].son - idx[y].son || x.localeCompare(y));
   for (const kod of sira.slice(0, TUR_MODEL)) await siteyeKoy(c, a, idx, kod);
 }

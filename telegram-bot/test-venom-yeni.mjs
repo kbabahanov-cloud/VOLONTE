@@ -25,7 +25,10 @@ const VBOT = 7101, KBOT = 7001, GRUP = -1002001, KANAL = -1003001;
 const PATRON = { id: 501, first_name: "Patron" }, PATRON2 = { id: 502, first_name: "Patron", last_name: "İki" }, UCUNCU = { id: 503, first_name: "Üçüncü" }, KAMIL = { id: 601, first_name: "Kamil" }, YABANCI = { id: 901, first_name: "Biri" };
 const KOD = "5512098734", KOD_KEMAL = "4821773596";
 const ozet = (s) => createHash("sha256").update(s).digest("hex");
-const YAZI = (kod) => altYaziGrup({ kod, renkler: [], bedenler: "44-46-48-50" });
+const ORNEK_CUMLE = { en: "Ivory walks in. Heads turn.", fr: "L'ivoire entre. Les regards suivent." }; // cümlesiz yazı kanala çıkmaz (Patron, 29 Aralık)
+const YAZI = (kod) => altYaziGrup({ kod, renkler: [], bedenler: "44-46-48-50", cumle: ORNEK_CUMLE });
+// Kemal'in "kendiliğinden" beyniyle yazdığı yazı: n. çağrının cümlesi (K_HAVUZ[n]) + fotoğraftan parça ve renk
+const YAZI_K = (kod, bedenler = "44-46-48-50", n = 0) => altYaziGrup({ kod, renkler: [{ en: "ivory", fr: "ivoire" }], bedenler, cumle: K_HAVUZ[n], parca: "Blazer Set" });
 const DUGME = (kod) => kanalDugmeleri(kod).inline_keyboard.map((sr) => sr.map((x) => `${x.text} → ${x.url}`)); // üç sıra (1 · 2 · 1) — kural 125
 const OZ = (kod) => yaziOzeti(YAZI(kod));
 const KANAL_ACIK = { acik: true, site: true }; // kanal açık, site hazır
@@ -34,6 +37,9 @@ const KART = (kod, oz = OZ(kod), yeniYazi = true) => ({ inline_keyboard: [...kan
 const SONUC = (kod, yazi) => ({ inline_keyboard: [...kanalDugmeleri(kod).inline_keyboard, [{ text: yazi, callback_data: "vk:-" }]] });
 const G = (kod = "5068", ek = {}) => ({ bot: "kemal", is: "kanal_paylasimi", kod, yazi: YAZI(kod), dugmeler: DUGME(kod), kaynak: "grup", hedef: "t.me/volonte_official", medya: 1, bugun: 0, sonPaylasim: 0, ...ek });
 
+const K_HAVUZ = [{ en: "Ivory walks in. Heads turn.", fr: "L'ivoire entre. Les regards suivent." }, { en: "Quiet power, sharp lines.", fr: "Force tranquille, lignes nettes." }, { en: "Made for long evenings.", fr: "Faite pour les longues soirées." }, { en: "Your entrance, rewritten.", fr: "Votre entrée, réécrite." },
+  { en: "Soft step, strong look.", fr: "Pas léger, allure forte." }, { en: "Monday never saw it coming.", fr: "Lundi ne s'y attendait pas." }, { en: "Dinner plans just got serious.", fr: "Le dîner devient sérieux." }, { en: "One look says enough.", fr: "Un regard suffit." },
+  { en: "Keep them guessing tonight.", fr: "Laissez-les deviner ce soir." }, { en: "Born for the front row.", fr: "Née pour le premier rang." }, { en: "Late arrivals are forgiven.", fr: "Les retards sont pardonnés." }, { en: "Confidence has a new outline.", fr: "L'assurance change de silhouette." }];
 function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar = "kemal-anahtari", vBot = "VolonteRoseVenomBot", ai = true, abone = 137, site = false, vHata = null, kHata = null, kemalAi = false } = {}) {
   kitapBellegiSil(); _durOnbellekSifirla();
   const depo = new Map(Object.entries({
@@ -58,8 +64,10 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
   // saat.t: GERÇEK an. Üretimde Venom kapıya sorulduğu andaki gerçek saate bakar; Kemal'in turu ise daha önce başlamıştır (saat.kGecikme:
   // Kemal'in turunda kanal adımına gelene kadar geçen süre — fotoğraf indirme vb.). İki saat birbirinden ayrılabildiği için ikisi de saat.t'den okur (ders 95).
   const kemalEnv = { DUZEN: duzen, BOT_TOKEN: kAnahtar, BOT_ADI: "kemal", KAYIT, STOK, SIMDI: () => saat.t, VENOM: { isKapisi: (g) => venomIsKapisiYeni(env, g, saat.t) } };
-  if (kemalAi) kemalEnv.ANTHROPIC_API_KEY = "kemal-ai"; // Kemal'in kendi yapay zekâ anahtarı (üretimdeki gibi Kemal'de durur)
-  const kCevaplar = [], kClaude = []; // Kemal'in beyni: sıradaki cevaplar / giden istekler
+  kemalEnv.ANTHROPIC_API_KEY = "kemal-ai"; // Kemal'in kendi yapay zekâ anahtarı (üretimdeki gibi Kemal'de durur)
+  // Kemal'in beyni: kemalAi: true → cevaplar sırayla kCevaplar'dan; değilse "kendiliğinden" (her çağrıda K_HAVUZ'dan sıradaki cümle — cümlesiz paylaşım yok)
+  const kCevaplar = [], kClaude = [];
+  let kNo = 0;
   const siteDepo = new Map(); // Selin'in site deposu (site: true ise Kemal'in turuna bağlanır)
   if (site) kemalEnv.SITE = { async get(k, tur) { const v = siteDepo.get(k); return v == null ? null : tur === "json" ? JSON.parse(v) : v; }, async put(k, v) { siteDepo.set(k, v); } };
   const gelen = [], g = [], cagri = [], kGelen = [], kG = [], claude = [], cevaplar = [];
@@ -70,7 +78,7 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
       const govde = JSON.parse(typeof istek.body === "string" ? istek.body : new TextDecoder().decode(istek.body));
       if (new Headers(istek.headers).get("x-api-key") === "kemal-ai") { // Kemal'in gözü / kalemi
         kClaude.push(govde);
-        const k = kCevaplar.shift();
+        const k = kemalAi ? kCevaplar.shift() : { emin: true, neden: "", ilk: 1, parca: "Blazer Set", renkler: [{ en: "ivory", fr: "ivoire" }], detay: "gold buttons", secenekler: [K_HAVUZ[kNo++ % K_HAVUZ.length]], secim: 1 };
         if (!k) return Response.json({ type: "error", error: { type: "api_error", message: "sırada cevap yok" } }, { status: 500 });
         return Response.json({ id: "k", type: "message", role: "assistant", model: govde.model, stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(k) }], usage: { input_tokens: 1500, output_tokens: 400 } });
       }
@@ -130,9 +138,9 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
   // Kemal'in ortak depodaki kaydı (gruptan gelmiş model)
   // onay: Kamil'in karttaki kararı ("onay" | "red" | "soruldu" | null = kart yok)
   const modelKoy = async (kod, { son = 0, geldi = T0 - 600, onay = "onay" } = {}) => {
-    await ykYaz(env, `yk:m:${kod}`, { kod, renkler: [], bedenler: "44-46-48-50", medya: [["f", `F-${kod}`, { u: `U-${kod}`, o: `F-${kod}` }]], geldi, guncel: geldi, kim: { id: KAMIL.id, ad: "Kamil" }, mesaj: 40, son, okuma: null, yazi: YAZI(kod), yaziZaman: geldi });
+    await ykYaz(env, `yk:m:${kod}`, { kod, renkler: [], bedenler: "44-46-48-50", medya: [["f", `F-${kod}`, { u: `U-${kod}`, o: `F-${kod}` }]], geldi, guncel: geldi, kim: { id: KAMIL.id, ad: "Kamil" }, mesaj: 40, son, okuma: { parca: "", renkler: [], detay: "", cumle: ORNEK_CUMLE, foto: null }, yazi: YAZI(kod), yaziZaman: geldi });
     const idx = (await yvOku(env, "yk:modeller", {})) || {};
-    idx[kod] = { geldi, g: geldi, son, y: OZ(kod), t: 2 };
+    idx[kod] = { geldi, g: geldi, son, y: OZ(kod), t: 3 };
     await ykYaz(env, "yk:modeller", idx);
     const kartlar = (await yvOku(env, "yv:kartlar", {})) || {};
     if (onay) kartlar[kod] = { durum: onay, ozet: OZ(kod), mesaj: 77, zaman: geldi + 60, ...(onay === "soruldu" ? {} : { karar: geldi + 120, kim: "Kamil" }) }; else delete kartlar[kod];
@@ -470,7 +478,7 @@ test("UÇTAN UCA (Patron, 28 Aralık gece): Kemal alt yazıyı hazırlar → Ven
   o.kemalFoto(KAMIL, "Code : 5068 / Size 44-46-48-50", T0 + 10); o.kemalFoto(KAMIL, "Code : 5070 / Size 36-38-40", T0 + 12); o.kemalFoto(KAMIL, "Code : 5071 / Size 36-38", T0 + 14);
   await o.kemalTur(T0 + 60);
   const kanalda = () => o.kG.filter((x) => x.chat_id === KANAL);
-  const Y70 = altYaziGrup({ kod: "5070", renkler: [], bedenler: "36-38-40" }), Y71 = altYaziGrup({ kod: "5071", renkler: [], bedenler: "36-38" });
+  const Y70 = YAZI_K("5070", "36-38-40", 1), Y71 = YAZI_K("5071", "36-38", 2);
   assert.equal(o.kG.length, 0, "Kemal Patron'a ön gösterim / onay isteği göndermez; onaysız kanala da göndermez");
   assert.equal((await yvOku(o.env, "yv:onaylar", [])).length, 0, "onay yokken kapıya gelinmez");
   // Venom: denetler, kartı götürür
@@ -480,8 +488,8 @@ test("UÇTAN UCA (Patron, 28 Aralık gece): Kemal alt yazıyı hazırlar → Ven
   const kart = o.g.filter((x) => x.metod === "sendPhoto");
   assert.deepEqual(kart.map((x) => x.chat_id), [PATRON.id, PATRON.id, PATRON.id], "kartlar fotoğraf grubunun sahibi hesaba");
   // kart = kanaldaki halin aynısı: fotoğraf + yazı (aynı biçimle) + kanaldaki bütün düğmeler; en altta Onay · Yeni yazı · Paylaşma
-  assert.equal(kart[0].caption, YAZI("5068")); assert.equal(kart[0].parse_mode, "HTML");
-  assert.deepEqual(kart[0].reply_markup, KART("5068"));
+  assert.equal(kart[0].caption, YAZI_K("5068")); assert.equal(kart[0].parse_mode, "HTML");
+  assert.deepEqual(kart[0].reply_markup, KART("5068", yaziOzeti(YAZI_K("5068"))));
   assert.deepEqual(kart[0].reply_markup.inline_keyboard.slice(0, 3), kanalDugmeleri("5068").inline_keyboard);
   assert.deepEqual(kart[0].reply_markup.inline_keyboard[3].map((x) => x.text), ["✅ Onay", "✏️ Yeni yazı", "❌ Paylaşma"]);
   assert.equal(kart[0].photo, "dosya:5"); // Kemal'in bıraktığı fotoğraf dosya olarak yüklendi ("photo" alanında)
@@ -492,25 +500,25 @@ test("UÇTAN UCA (Patron, 28 Aralık gece): Kemal alt yazıyı hazırlar → Ven
   await o.tur(T0 + 130); await o.kemalTur(T0 + 140);
   assert.equal(o.g.filter((x) => x.metod === "sendPhoto").length, 3, "aynı kart ikinci kez gitmez"); assert.equal(kanalda().length, 0, "cevap gelmeden paylaşım yok");
   // öbür Patron hesabı ya da yabancı basarsa SAYILMAZ; eski yazının düğmesi de sayılmaz
-  o.dugme(PATRON2, `vk:o:5068:${OZ("5068")}`); o.dugme(YABANCI, `vk:o:5068:${OZ("5068")}`); o.dugme(PATRON, "vk:o:5068:eskiyazi1");
+  o.dugme(PATRON2, `vk:o:5068:${yaziOzeti(YAZI_K("5068"))}`); o.dugme(YABANCI, `vk:o:5068:${yaziOzeti(YAZI_K("5068"))}`); o.dugme(PATRON, "vk:o:5068:eskiyazi1");
   await o.tur(T0 + 190); await o.kemalTur(T0 + 200);
   assert.equal((await yvOku(o.env, "yv:kartlar"))["5068"].durum, "soruldu"); assert.equal(kanalda().length, 0);
   // Kamil basar: 5068 ve 5071 "Onay", 5070 "Paylaşma"
   const kartMesaj = (await yvOku(o.env, "yv:kartlar"))["5068"].mesaj;
   o.g.length = 0;
-  o.dugme(PATRON, `vk:o:5068:${OZ("5068")}`, kartMesaj); o.dugme(PATRON, `vk:x:5070:${yaziOzeti(Y70)}`); o.dugme(PATRON, `vk:o:5071:${yaziOzeti(Y71)}`);
+  o.dugme(PATRON, `vk:o:5068:${yaziOzeti(YAZI_K("5068"))}`, kartMesaj); o.dugme(PATRON, `vk:x:5070:${yaziOzeti(Y70)}`); o.dugme(PATRON, `vk:o:5071:${yaziOzeti(Y71)}`);
   await o.tur(T0 + 250);
   const k = await yvOku(o.env, "yv:kartlar");
   assert.deepEqual([k["5068"].durum, k["5070"].durum, k["5071"].durum, k["5068"].kim], ["onay", "red", "onay", "Patron"]);
   assert.ok(o.g.some((x) => x.metod === "answerCallbackQuery" && x.text === "5068 onaylandı — sıraya girdi."));
   assert.deepEqual(o.g.find((x) => x.metod === "editMessageReplyMarkup" && x.message_id === kartMesaj).reply_markup, SONUC("5068", "✅ Onaylandı — sırada")); // bağlantı düğmeleri kalır; karar satırı sonuca döner
   assert.equal(gidenler(o.g, PATRON.id).length + gidenler(o.g, PATRON2.id).length, 0, "karar için ayrıca mesaj yazılmaz (botlar sohbet etmez)");
-  o.dugme(PATRON, `vk:x:5068:${OZ("5068")}`); o.dugme(PATRON, `vk:y:5068:${OZ("5068")}`); await o.tur(T0 + 260); // onaylanan kart sonradan değişmez
+  o.dugme(PATRON, `vk:x:5068:${yaziOzeti(YAZI_K("5068"))}`); o.dugme(PATRON, `vk:y:5068:${yaziOzeti(YAZI_K("5068"))}`); await o.tur(T0 + 260); // onaylanan kart sonradan değişmez
   assert.equal((await yvOku(o.env, "yv:kartlar"))["5068"].durum, "onay");
   // Kemal: onaylanan model kapıdan geçip kanala gider — karttakiyle AYNI yazı, AYNI düğmeler
   await o.kemalTur(T0 + 300);
   assert.equal(kanalda().length, 1);
-  assert.deepEqual([kanalda()[0].metod, kanalda()[0].caption, kanalda()[0].parse_mode], ["sendPhoto", YAZI("5068"), "HTML"]); assert.deepEqual(kanalda()[0].reply_markup, kanalDugmeleri("5068"));
+  assert.deepEqual([kanalda()[0].metod, kanalda()[0].caption, kanalda()[0].parse_mode], ["sendPhoto", YAZI_K("5068"), "HTML"]); assert.deepEqual(kanalda()[0].reply_markup, kanalDugmeleri("5068"));
   assert.equal(kanalda()[0].caption, kart[0].caption); assert.deepEqual(kanalda()[0].reply_markup.inline_keyboard, kart[0].reply_markup.inline_keyboard.slice(0, 3));
   assert.ok((await o.defter("venom")).some((x) => /5068 kanal paylaşımı kapıdan geçti/.test(x)));
   assert.ok((await o.defter("kemal")).some((x) => /5068 kanala paylaşıldı.*Kamil onayladı, Venom'dan geçti/.test(x)));
@@ -518,7 +526,7 @@ test("UÇTAN UCA (Patron, 28 Aralık gece): Kemal alt yazıyı hazırlar → Ven
   await o.kemalTur(T0 + 1800);
   assert.equal(kanalda().length, 1);
   await o.kemalTur(T0 + 300 + 3600);
-  assert.deepEqual(kanalda().map((x) => x.caption), [YAZI("5068"), Y71]);
+  assert.deepEqual(kanalda().map((x) => x.caption), [YAZI_K("5068"), Y71]);
   for (const sa of [3, 5, 7]) await o.kemalTur(T0 + sa * 3600);
   assert.equal(kanalda().length, 2, "5070: Kamil 'paylaşma' dedi");
   assert.equal((await yvOku(o.env, "yv:onaylar")).length, 2); assert.equal(o.claude.length, 0, "onay ve kapı yapay zekâ harcamaz");
@@ -527,7 +535,7 @@ test("UÇTAN UCA (Patron, 28 Aralık gece): Kemal alt yazıyı hazırlar → Ven
   o.g.length = 0;
   o.kemalFoto(KAMIL, "Code : 5070 / Size 36-38-40", T0 + 7 * 3600 + 10);
   await o.kemalTur(T0 + 7 * 3600 + 60); await o.tur(T0 + 7 * 3600 + 70);
-  assert.equal(o.g.filter((x) => x.metod === "sendPhoto" && x.caption === Y70).length, 1);
+  assert.equal(o.g.filter((x) => x.metod === "sendPhoto" && x.caption === YAZI_K("5070", "36-38-40", 3)).length, 1); // yeniden atılan model baştan okunur (yeni cümle)
   assert.deepEqual(o.g.find((x) => x.metod === "editMessageReplyMarkup" && x.message_id === eskiMesaj).reply_markup, { inline_keyboard: [[{ text: "⛔ Eski kart — yenisi aşağıda", callback_data: "vk:-" }]] });
   assert.equal((await yvOku(o.env, "yv:kartlar"))["5070"].durum, "soruldu");
   // Venom durdurulursa Kemal paylaşamaz (kural 109: Venom'dan geçmeden iş yok)
@@ -554,7 +562,7 @@ test("ONAY KARTI — ALBÜM ve \"YENİ YAZI\" (Patron, 28 Aralık gece): kartta 
   await o.kemalTur(T0 + 60);
   const m1 = await yvOku(o.env, "yk:m:5079");
   const Y1 = m1.yazi;
-  assert.equal(Y1, "<b>All white. All eyes on you.</b>\n<i>Tout en blanc. Tous les regards sur vous.</i>\n\n<blockquote><b>Nº 5079</b> · Jumpsuit &amp; Blazer\nWhite · Blanc\n44 – 46 – 48 – 50</blockquote>\n\n<b>VOLONTE ROSE</b> · <i>Live your life</i>\nLaleli, Istanbul · Wholesale · Vente en gros"); // Patron'un kalıbı, harfi harfine
+  assert.equal(Y1, "<b>All white. All eyes on you.</b>\n<i>Tout en blanc. Tous les regards sur vous.</i>\n\n<blockquote><b>Nº 5079</b> · Jumpsuit &amp; Blazer\nWhite · Blanc\n44 – 46 – 48 – 50</blockquote>\n\n<b>VOLONTE ROSE</b> · <i>Live your life</i>\nLaleli, Istanbul · Wholesale · En gros"); // Patron'un kalıbı, harfi harfine
   assert.equal(o.kClaude.length, 1); assert.equal(o.kClaude[0].messages[0].content.filter((x) => x.type === "image").length, 2); // iki fotoğraf TEK çağrıda okundu
   assert.deepEqual(m1.medya.map((x) => x[0]), ["f", "f", "v"]); assert.equal(m1.medya[0][2].u, m1.okuma && Object.keys(m1.kart)[1]); // boy karesi (2. kare) ilk sıraya alındı
   // Venom: kart = albüm (yazı ilk karede) + hemen altında düğmeli kısa mesaj
@@ -709,7 +717,7 @@ test("ONAY KARTI: kurala uymayan yazı Kamil'e GİTMEZ (Venom durdurur, sorun ya
   await w.kemalTur(T0 + 60);
   await w.tur(T0 + 70);
   assert.deepEqual(w.g.filter((x) => x.chat_id === PATRON.id).map((x) => x.metod), ["sendPhoto", "sendMessage"]); // önce fotoğraflı denendi, olmadı → yazıyla
-  assert.deepEqual(w.g.find((x) => x.metod === "sendMessage").reply_markup, KART("5068"));
+  assert.deepEqual(w.g.find((x) => x.metod === "sendMessage").reply_markup, KART("5068", yaziOzeti(YAZI_K("5068"))));
   assert.equal((await yvOku(w.env, "yv:kartlar"))["5068"].durum, "soruldu");
   kes = "hepsi";
   w.kemalFoto(KAMIL, "Code : 5070 / Size 36-38-40", T0 + 100);
@@ -955,7 +963,7 @@ test("YENİ VENOM: Claude Code'un canlı deneme sorusu aynı beyinden geçer; Te
 // SELİN — SİTE (Patron, 28 Aralık gece — kural 109, 118, 119): site girişi Venom'un kapısından geçer
 // =====================================================================================================================
 // Kanalda elle düzeltilmiş yazı (Telegram düzeltmeyi DÜZ yazı olarak bildirir): yeni kalıp — vurucu cümle (EN / FR), kutu, imza
-const YAZI_CUMLE = (kod, en = "Ivory walks in. Heads turn.") => `${en}\nL'ivoire entre. Les regards suivent.\n\nNº ${kod} · Blazer Set\n44 – 46 – 48 – 50\n\nVOLONTE ROSE · Live your life\nLaleli, Istanbul · Wholesale · Vente en gros`;
+const YAZI_CUMLE = (kod, en = "Ivory walks in. Heads turn.") => `${en}\nL'ivoire entre. Les regards suivent.\n\nNº ${kod} · Blazer Set\n44 – 46 – 48 – 50\n\nVOLONTE ROSE · Live your life\nLaleli, Istanbul · Wholesale · En gros`;
 
 test("VENOM KAPISI — SİTE (kural 109, 119): Selin'in site girişi kayda bakılarak denetlenir — onaysız, kanala çıkmamış, yazısı farklı, kumaş / Telegram'a özel kısım içeren model siteye GİRMEZ; yapay zekâsız", async () => {
   const o = ortam({ kv: { "duzen:kanal": KANAL_ACIK } });
@@ -1005,13 +1013,14 @@ test("UÇTAN UCA — SİTE (Patron, 28 Aralık gece): Kamil \"Onay\" der → Kem
   o.kemalFoto(KAMIL, "Code : 5068 / Size 44-46-48-50", T0 + 10); o.kemalFoto(KAMIL, "Code : 5070 / Size 36-38-40", T0 + 12);
   await o.kemalTur(T0 + 60); await o.tur(T0 + 70); // alt yazılar hazır, kartlar gitti
   assert.equal(o.siteListe(), null, "onaydan önce sitede hiçbir şey yok"); assert.equal(o.siteDepo.size, 0);
-  o.dugme(PATRON, `vk:o:5068:${OZ("5068")}`); o.dugme(PATRON, `vk:x:5070:${yaziOzeti(altYaziGrup({ kod: "5070", renkler: [], bedenler: "36-38-40" }))}`);
+  o.dugme(PATRON, `vk:o:5068:${yaziOzeti(YAZI_K("5068"))}`); o.dugme(PATRON, `vk:x:5070:${yaziOzeti(YAZI_K("5070", "36-38-40", 1))}`);
   await o.tur(T0 + 130);
   const nabiz = await o.kemalTur(T0 + 300); // kanala çıkar ve aynı turda siteye girer
   assert.equal(o.kG.filter((x) => x.chat_id === KANAL).length, 1);
   assert.deepEqual([nabiz.sitede, nabiz.siteBekleyen, nabiz.siteHata, nabiz.hata], [1, 0, null, null]);
   const son = T0 + 300;
-  assert.deepEqual(o.siteListe(), [{ kod: "5068", baslik: "", bedenler: "44-46-48-50", renkler: [], aciklama: { en: "", fr: "", ru: "" }, fotolar: [`yeni/5068/${son}-1.jpg`], videolar: [], eklenme: new Date(son * 1000).toISOString() }]);
+  assert.deepEqual(o.siteListe(), [{ kod: "5068", baslik: "Blazer Set", bedenler: "44-46-48-50", renkler: o.siteListe()[0].renkler, aciklama: { en: K_HAVUZ[0].en, fr: K_HAVUZ[0].fr, ru: "" }, fotolar: [`yeni/5068/${son}-1.jpg`], videolar: [], eklenme: new Date(son * 1000).toISOString() }]);
+  assert.deepEqual(o.siteListe()[0].renkler.map((x) => x.en || x), ["ivory"]); // renk fotoğraftan (Kamil yazmadı)
   assert.ok(o.siteDepo.get(`f/5068/${son}-1.jpg`) instanceof ArrayBuffer);
   assert.ok((await o.defter("venom")).some((x) => /^5068 siteye giriş kapıdan geçti/.test(x)));
   assert.ok((await o.defter("selin")).some((x) => /^5068 siteye girdi \(1 fotoğraf\)/.test(x)));
@@ -1019,12 +1028,58 @@ test("UÇTAN UCA — SİTE (Patron, 28 Aralık gece): Kamil \"Onay\" der → Kem
   assert.deepEqual(o.siteListe().map((x) => x.kod), ["5068"], "5070: Kamil 'paylaşma' dedi — kanala da siteye de girmez");
   // kanalda yazı düzeltildi → sitede de düzelir (gerçek kapıdan geçerek)
   const kanalMesaj = (await yvOku(o.env, "yk:m:5068")).kanalMesaj[0];
-  o.kanalDuzelt(kanalMesaj, YAZI_CUMLE("5068"));
+  o.kanalDuzelt(kanalMesaj, YAZI_CUMLE("5068", "Quiet entrance. Loud effect."));
   const n2 = await o.kemalTur(T0 + 7 * 3600);
   assert.equal(n2.siteHata, null);
-  assert.deepEqual(o.siteListe()[0].aciklama, { en: "Ivory walks in. Heads turn.", fr: "L'ivoire entre. Les regards suivent.", ru: "" }); assert.equal(o.siteListe()[0].baslik, "Blazer Set"); // aynı vurucu cümle ve parça adı; imza / adres yok
+  assert.deepEqual(o.siteListe()[0].aciklama, { en: "Quiet entrance. Loud effect.", fr: "L'ivoire entre. Les regards suivent.", ru: "" }); assert.equal(o.siteListe()[0].baslik, "Blazer Set"); // kanaldaki düzeltilmiş vurucu cümle ve parça adı; imza / adres yok
   assert.ok(!/VOLONTE ROSE|Laleli|Wholesale|Nº/.test(JSON.stringify(o.siteListe()[0])));
   assert.ok((await o.defter("venom")).some((x) => /^5068 site yazısı düzeltmesi kapıdan geçti/.test(x)));
   assert.equal(o.claude.length, 0, "site işi yapay zekâ harcamaz");
   assert.equal(gidenler(o.g, PATRON.id).filter((x) => /site/i.test(x.text || "")).length, 0, "site için Patron'a mesaj gitmez");
+});
+
+// =====================================================================================================================
+// PAYLAŞIM KİLİDİ (Patron, 29 Aralık gece): "duzen:kanal" kaydındaki dur / onayBasi / beklet — Venom tarafı
+// =====================================================================================================================
+test("PAYLAŞIM KİLİDİ — VENOM (Patron, 29 Aralık gece): durdurulmuşken onay kartı GİTMEZ, eski karta basılan \"Onay\" sayılmaz, kapı paylaşımı geçirmez; kilit kalkınca eski onaylar geçersizdir ve YENİ kart gider; beklemeye alınan modele kart gitmez; hiçbir şey silinmez, yapay zekâ harcanmaz", async () => {
+  const DUR = { acik: true, site: true, dur: { zaman: T0 - 50, neden: "Patron durdurdu" } };
+  const o = ortam({ kv: { "duzen:kanal": DUR } });
+  await o.kur();
+  await ykYaz(o.env, "yk:kimlik", { patron: [{ id: PATRON.id }], grup: { id: GRUP, ad: "VOLONTE Yeni Modeller", ekleyen: PATRON.id, yonetici: true } });
+  // 5068: durdurmadan önce ONAYLANMIŞ; 5070: kartı gitmiş, cevap bekliyor; 5071: kartı hiç gitmemiş
+  await o.modelKoy("5068"); await o.modelKoy("5070", { onay: "soruldu" }); await o.modelKoy("5071", { onay: null });
+  let n = await o.tur(T0);
+  assert.equal(o.g.filter((x) => x.reply_markup || x.metod === "sendPhoto" || x.metod === "sendMediaGroup").length, 0, "durdurulmuşken yeni onay kartı gitmez");
+  assert.equal(gidenler(o.g, PATRON.id).length, 0, "hatırlatma / mesaj da gitmez"); assert.equal(n.kart, "durduruldu (Patron)");
+  // kapı: onaylı model bile geçmez (Kemal zaten gelmez; gelirse durdurulur)
+  const r = await venomIsKapisiYeni(o.env, G("5068"), T0 + 10);
+  assert.equal(r.izin, false); assert.ok(r.sorunlar.some((x) => /paylaşım durduruldu — Patron "paylaşım başlasın" demedi/.test(x)), r.sorunlar.join(" | "));
+  await kuyruguBosalt(o);
+  // durdurulmuşken eski karta "Onay" basılırsa sayılmaz; kart kaydı değişmez
+  o.dugme(PATRON, `vk:o:5070:${OZ("5070")}`, 77);
+  await o.tur(T0 + 60);
+  assert.equal((await yvOku(o.env, "yv:kartlar"))["5070"].durum, "soruldu");
+  assert.ok(o.g.some((x) => x.metod === "answerCallbackQuery" && x.text === "Paylaşım durduruldu: bu kart geçersiz. Yeni kart gelecek."));
+  // modeller ve kartlar SİLİNMEDİ
+  assert.deepEqual(Object.keys(await yvOku(o.env, "yk:modeller")).sort(), ["5068", "5070", "5071"]); assert.deepEqual(Object.keys(await yvOku(o.env, "yv:kartlar")).sort(), ["5068", "5070"]);
+  // Patron "paylaşım başlasın" dedi: dur kalkar, onayBasi = o an; 5071 beklemeye alınmış (Patron seçmedi)
+  const BAS = T0 + 3600;
+  await o.env.KAYIT.put("duzen:kanal", JSON.stringify({ acik: true, site: true, onayBasi: BAS, beklet: ["5071"] }));
+  const eski = await venomIsKapisiYeni(o.env, G("5068"), BAS + 5);
+  assert.equal(eski.izin, false); assert.ok(eski.sorunlar.some((x) => /Kamil bu yazıyı onaylamadı/.test(x)), "durdurmadan önceki onay geçersiz");
+  const bekleyen = await venomIsKapisiYeni(o.env, G("5071"), BAS + 5);
+  assert.ok(bekleyen.sorunlar.some((x) => /model beklemede — Patron seçmedi/.test(x)));
+  await kuyruguBosalt(o);
+  o.g.length = 0;
+  n = await o.tur(BAS + 60);
+  const kart = gidenler(o.g, PATRON.id).filter((x) => x.reply_markup && x.reply_markup.inline_keyboard.length === 4);
+  assert.deepEqual(kart.map((x) => x.reply_markup), [KART("5068"), KART("5070")], "5068 ve 5070'e YENİ kart; beklemedeki 5071'e kart yok");
+  assert.deepEqual(n.kartlar, { 5068: "soruldu", 5070: "soruldu", 5071: "beklemede" }); assert.equal(n.kart, "hazır");
+  // eski kartın düğmesi (kilitten önce gitmiş mesaj) artık "Eski kart"; yeni karta "Onay" basılınca kapıdan geçer
+  assert.ok(o.g.some((x) => x.metod === "editMessageReplyMarkup" && x.message_id === 77));
+  o.dugme(PATRON, `vk:o:5068:${OZ("5068")}`);
+  await o.tur(BAS + 120);
+  assert.equal((await yvOku(o.env, "yv:kartlar"))["5068"].durum, "onay");
+  assert.equal((await venomIsKapisiYeni(o.env, G("5068"), BAS + 130)).izin, true);
+  assert.equal(o.claude.length, 0, "kilit ve kart işi yapay zekâ harcamaz");
 });

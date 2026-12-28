@@ -10,7 +10,7 @@
 export const MARKA = "VOLONTE ROSE";
 export const KANAL_ADRESI = "t.me/volonte_official";
 export const SIPARIS_WA = "https://wa.me/905362390091", SITE_ADRESI = "https://wearvolonte.com";
-export const SLOGAN = "Live your life", ADRES_SATIRI = "Laleli, Istanbul · Wholesale · Vente en gros";
+export const SLOGAN = "Live your life", ADRES_SATIRI = "Laleli, Istanbul · Wholesale · En gros"; // Patron, 29 Aralık: "Vente en gros" → "En gros"
 export const WA_KANAL = "https://whatsapp.com/channel/0029VbDEqne3mFY4XGJsvC0b"; // markanın WhatsApp kanalı (herkese açık)
 export const sitedekiSayfa = (kod) => `https://www.wearvolonte.com/#model/${String(kod).replace(/\D/g, "")}`; // modelin sitedeki kendi sayfası
 export const GUNLUK_HEDEF = 5, GUNLUK_UST_SINIR = 12, ARALIK_DK = 60, SAAT_BAS = 9, SAAT_BIT = 21;
@@ -133,7 +133,7 @@ export function grupYazisiCoz(metin) {
 //   44 – 46 – 48 – 50</blockquote>                          beden (iki grup varsa alt alta); seri sadece Kamil yazdıysa
 //   (boş satır)
 //   <b>VOLONTE ROSE</b> · <i>Live your life</i>             imza
-//   Laleli, Istanbul · Wholesale · Vente en gros            adres
+//   Laleli, Istanbul · Wholesale · En gros                  adres
 // Ayırıcı çizgi, "Réf. / Couleur / Tailles" etiketi ve emoji YOK. Yazı Telegram'a HTML biçimiyle (parse_mode: "HTML") gider.
 // Kod, beden ve seri Kamil'in yazısından gelir; yapay zekâ onlara dokunmaz. Cümle yoksa (fotoğraf okunamadı) kutu ve imza kalır.
 // =====================================================================================================================
@@ -170,13 +170,14 @@ export function yaziOzeti(s) { let h = 5381, g = 52711; const t = String(s || ""
 
 // ---------- DÜĞMELER (kural 125 — Patron, 28 Aralık gece) ----------
 //  1. sıra: 🛒 Order KOD · WhatsApp  (hazır mesaj: "Hello, I want to order model KOD")
-//  2. sıra: 💬 Ask price (hazır mesaj: "Hello, what is the price of model KOD?") | 🌐 Website (modelin kendi sayfası; yoksa wearvolonte.com)
+//  2. sıra: 💬 Price (hazır mesaj: "Hello, what is the price of model KOD?") | 🌐 Website (modelin kendi sayfası; yoksa wearvolonte.com)
 //  3. sıra: 📢 WhatsApp Channel
 export const siparisYazisi = (kod) => `Hello, I want to order model ${kod}`;
 export const fiyatYazisi = (kod) => `Hello, what is the price of model ${kod}?`;
 const wa = (yazi) => `${SIPARIS_WA}?text=${encodeURIComponent(yazi)}`;
 export const dugmeSiparis = (kod) => `🛒 Order ${kod} · WhatsApp`;
-export const DUGME_FIYAT = "💬 Ask price", DUGME_SITE = "🌐 Website", DUGME_WA_KANAL = "📢 WhatsApp Channel";
+export const DUGME_FIYAT = "💬 Price", // Patron, 29 Aralık: "Ask price" → "Price"
+   DUGME_SITE = "🌐 Website", DUGME_WA_KANAL = "📢 WhatsApp Channel";
 // sayfa: true → Website düğmesi modelin sitedeki kendi sayfasına gider (model siteye girdikten sonra); değilse ana sayfaya.
 export function kanalDugmeleri(kod, { sayfa = false } = {}) {
   const k = String(kod || "").replace(/\D/g, "");
@@ -280,7 +281,8 @@ export function parcaSorunu(p) {
   return null;
 }
 // Kanala gidecek HER yazının denetimi. Dönüş: { ok, sorunlar: [tek satırlık Türkçe sebep] }. kod verilirse kutuda o kod aranır.
-export function kanalLint(metin, { kod = null } = {}) {
+// cumleSart: true → vurucu cümlesi olmayan yazı KALIR (Patron, 29 Aralık: cümlesiz paylaşım yok). Kanala çıkış ve onay kartı bu seçenekle denetlenir.
+export function kanalLint(metin, { kod = null, cumleSart = false } = {}) {
   const ham = String(metin || ""), s = htmlDuz(ham), sorunlar = [], satirlar = duzSatirlar(ham);
   if (!satirlar.length) return { ok: false, sorunlar: ["yazı boş"] };
   if ((ham.match(/<[^>]*>/g) || []).some((e) => !/^<\/?(?:b|i|blockquote)>$/.test(e))) sorunlar.push("izinsiz biçim etiketi var");
@@ -293,6 +295,7 @@ export function kanalLint(metin, { kod = null } = {}) {
   if (satirlar[n - 1] !== ADRES_SATIRI) sorunlar.push(`son satır "${ADRES_SATIRI}" değil`);
   const ust = no < 0 ? [] : satirlar.slice(0, no), kutu = no < 0 ? [] : satirlar.slice(no, Math.max(no + 1, n - 2));
   if (ust.length !== 0 && ust.length !== 2) sorunlar.push("vurucu cümle iki satır değil (İngilizce + Fransızca)");
+  if (cumleSart && no >= 0 && ust.length === 0) sorunlar.push("vurucu cümle yok — cümlesiz paylaşılmaz");
   if (ust.length === 2) {
     const c = cumleSorunu({ en: ust[0], fr: ust[1] });
     if (c) sorunlar.push(c);
@@ -333,6 +336,14 @@ export function paylasimSirasi(modeller) {
 // BU GECE (Patron, 28 Aralık gece — tek gecelik; bitis geçince KENDİLİĞİNDEN biter): ortak ayarda "gece" kaydı
 // { bas, bitis, aralikSn, sessiz, tavanUsd, bazUsd }. Geçerliyken saat / günlük sayı / 60 dakika kuralı uygulanmaz; iki paylaşım arası
 // aralikSn (3 dk), bildirim sessiz, o gecenin harcama tavanı tavanUsd. 16 saatten uzun ya da süresi geçmiş kayıt sayılmaz.
+// PAYLAŞIM KİLİDİ (Patron, 29 Aralık gece): "duzen:kanal" kaydındaki üç alan — Kemal de Venom da AYNI işlevle okur.
+//  dur      → Patron paylaşımı durdurdu: kanala çıkış yok, siteye yeni model yok, onay kartı gitmez ("paylaşım başlasın" diyene kadar).
+//  onayBasi → bu andan ÖNCE gönderilmiş onay kartları (ve kararları) geçersizdir; modeller silinmez, yeni kart gerekir.
+//  beklet   → Patron'un beklemeye aldığı model kodları: kart gitmez, kanala çıkmaz (silinmez).
+export function paylasimKilidi(ayar) {
+  const a = ayar && typeof ayar === "object" ? ayar : {};
+  return { dur: Boolean(a.dur), onayBasi: Math.max(0, Number(a.onayBasi) || 0), beklet: new Set((Array.isArray(a.beklet) ? a.beklet : []).map((x) => String(x))) };
+}
 export function geceModu(ayar, simdi) {
   const g = ayar && ayar.gece;
   if (!g || !(Number(g.bas) <= simdi) || !(Number(g.bitis) > simdi) || Number(g.bitis) - Number(g.bas) > 16 * 3600) return null;

@@ -8,7 +8,7 @@ import { MARKA, SLOGAN, ADRES_SATIRI, DUGME_FIYAT, DUGME_SITE, DUGME_WA_KANAL, d
 
 export const SITE_YAZI_EN_FAZLA = 400; // bir dilin açıklaması (kanalda düzeltilmiş serbest yazı dahil)
 const TG_OZEL = [/https?:\/\/\S+/gi, /(?:t|telegram|wa)\.me\/\S*/gi, /(?<![\p{L}\d])www\.\S+/giu, /#[\p{L}\d_]+/gu, /(?<![\p{L}\d])@[\p{L}\d_]+/gu, /🛒\s*Order\s+\d{3,6}\s*·\s*WhatsApp/gu];
-const IMZA = [MARKA, SLOGAN, "Laleli", "Wholesale", "Vente en gros"];
+const IMZA = [MARKA, SLOGAN, "Laleli", "Wholesale", "Vente en gros", "En gros"];
 const imzaMi = (x) => x.includes(MARKA) || x === ADRES_SATIRI || /^Laleli\b/.test(x);
 const NO = /^Nº\s*(\d{3,6})(?:\s*·\s*(.+))?$/;
 

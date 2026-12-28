@@ -17,7 +17,7 @@
 //  • Telegram'ı dakikada bir kendisi yoklar (getUpdates); botun dışarıya açık adresi yoktur.
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır, grup Patron hesabı botu ekleyince bağlanır (ortak depoda durur).
 import { duzenAcik, isKapisi, venomKapisi, defterKural, venomaBildir } from "./yeni-duzen.js";
-import { grupYazisiCoz, renkCevir, altYaziGrup, modelYazisi as kayitYazisi, modelRenkleri, yaziOzeti, kanalLint, kanalDugmeleri, albumNotu, dugmeDenetimi, dugmeAdlari, paylasimZamani, bugunNormal, geceModu, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
+import { grupYazisiCoz, renkCevir, altYaziGrup, modelYazisi as kayitYazisi, modelRenkleri, yaziOzeti, kanalLint, kanalDugmeleri, albumNotu, dugmeDenetimi, dugmeAdlari, paylasimZamani, bugunNormal, geceModu, paylasimKilidi, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
 import { claudeVar } from "./ai-istemci.js";
 import { kitapKesin } from "./kitap.js";
 import { butceDurumu, butceIzni, bakiyeHatasi, bakiyeKaydi } from "./butce.js";
@@ -33,7 +33,7 @@ const TUR_GONDERIM = 25, ALBUM_BEKLE = 30, ALBUM_OMUR = 3 * 86400, ESLESME_YANLI
 const KILIT_SN = 170, YAZI_TUR = 4, YAZI_SURE_MS = 35_000, YAZI_DENEME = 3, FOTO_EN_FAZLA = 6 * 1024 * 1024, KART_GUN = 14;
 // Onay kartı için ortak kayda bırakılan medya: video en çok 20 MB (Telegram'ın bot indirme sınırı), bir modelin toplamı en çok 24 MB
 // (Venom kartı yüklerken hepsini bellekte tutar). Sığmayan video kartta gösterilmez; kanala yine gider.
-const VIDEO_EN_FAZLA = 20 * 1024 * 1024, KART_TOPLAM = 24 * 1024 * 1024, CUMLE_LISTE = 40, NOT_SURE = 1800, TASARIM = 2;
+const VIDEO_EN_FAZLA = 20 * 1024 * 1024, KART_TOPLAM = 24 * 1024 * 1024, CUMLE_LISTE = 40, NOT_SURE = 1800, TASARIM = 3, YAZI_SON = 6; // TASARIM 3: son satır "En gros" (29 Aralık); YAZI_SON: bu kadar denemeden sonra model bekler
 const usdTopla = (a, b) => Math.round(((Number(a) || 0) + (Number(b) || 0)) * 1e6) / 1e6;
 const ORNEK = "Örnek: Code : 5068 / Size 44-46-48-50";
 const kisiAdi = (f) => [f && f.first_name, f && f.last_name].filter(Boolean).join(" ") || (f && f.username) || "biri";
@@ -212,7 +212,7 @@ async function durumYazisi(c) {
     `Fotoğraf grubu: ${c.k.grup ? `"${c.k.grup.ad}"${c.k.grup.cikti ? " (çıkarıldım)" : c.k.grup.yonetici ? "" : " — yönetici DEĞİLİM, fotoğrafları göremem"}` : "bağlı değil"}`,
     `Model: ${kodlar.length} (kanala çıkmış: ${kodlar.filter((k) => idx[k].son).length} · alt yazısı hazır, sırada: ${kodlar.filter((k) => idx[k].y && !idx[k].son).length} · alt yazı bekleyen: ${kodlar.filter((k) => !idx[k].y && !idx[k].son).length})`,
     `Cevap beklenen fotoğraf: ${Object.values(c.d.albumler || {}).filter((a) => a.soruldu).length}`,
-    `Kanal: ${c.kanalAcik ? `AÇIK${c.gece ? " (bu gece: 3 dakikada bir, sessiz)" : ""}` : "KAPALI (Patron onayı bekleniyor)"}`,
+    `Kanal: ${c.kilit.dur ? "DURDURULDU (Patron \"paylaşım başlasın\" diyene kadar)" : c.kanalAcik ? `AÇIK${c.gece ? " (bu gece: 3 dakikada bir, sessiz)" : ""}` : "KAPALI (Patron onayı bekleniyor)"}`,
   ].join("\n");
 }
 async function grupMesaji(c, m, duzenleme) {
@@ -248,11 +248,11 @@ async function grupMesaji(c, m, duzenleme) {
 const sorabilir = async (c) => (await isKapisi(c.env, "kemal", "kodsuz_foto_sorusu", { simdi: c.simdi })).izin;
 const idxAl = async (c) => (c.idx = c.idx || (await ykOku(c.env, "yk:modeller", {})) || {});
 // Kemal fotoğraftan rengi okuyamayıp grupta sorduysa: Kamil'in cevabı (soruya cevap olarak ya da "5068 siyah" diye) modele yazılır.
-// Renk Kamil'in yazdığıdır; fotoğraf yeniden okutulmaz, vurucu cümle o renkten yazılır. "renk yok" cevabı da soruyu kapatır.
+// Renk Kamil'in yazdığıdır; fotoğraf yeniden okutulmaz, vurucu cümle o renkten yazılır.
 async function renkCevabi(c, z, metin, cevapId) {
-  const idx = await idxAl(c), renkYok = /renk\s*yok/i.test(metin);
+  const idx = await idxAl(c);
   const kod = Object.keys(idx).find((k) => idx[k].soru && !idx[k].son && ((cevapId && idx[k].soruMesaj === cevapId) || (z.kodlar.length === 1 && z.kod === k)));
-  if (!kod || (!z.renkler.length && !renkYok)) return false;
+  if (!kod || !z.renkler.length) return false; // "renk yok" soruyu KAPATMAZ (Patron, 29 Aralık: cümlesiz paylaşım yok) — model renk ya da daha net fotoğraf bekler
   const m = await ykOku(c.env, `yk:m:${kod}`, null);
   if (!m) return false;
   m.renkler = z.renkler.map((x) => x.anahtar); m.kalip = true; m.okuma = null; m.yazi = null; m.guncel = c.simdi;
@@ -336,7 +336,7 @@ async function modelKaydet(c, al) {
   const ayni = ekle && eski.bedenler === al.alan.bedenler && JSON.stringify(eski.renkler || []) === JSON.stringify(al.alan.renkler || []) && JSON.stringify(eski.seri || null) === JSON.stringify(al.alan.seri || null); // bilgi değişmediyse yazı ve onay kalır
   const model = { kod, renkler: al.alan.renkler || [], ...((al.alan.bilinmeyen || []).length ? { bilinmeyen: al.alan.bilinmeyen } : {}), bedenler: al.alan.bedenler, ...(al.alan.seri ? { seri: al.alan.seri } : {}), medya: (ekle ? [...eski.medya, ...yeniMedya] : yeniMedya).slice(0, 10), geldi: eski ? eski.geldi : c.simdi, guncel: c.simdi, kim: al.kim, mesaj: Math.min(...al.mesajlar), son: eski ? eski.son : 0,
     ...(eski && (ekle || eski.son) && eski.kart ? { kart: eski.kart } : {}), ...(eski && eski.maliyet ? { maliyet: eski.maliyet } : {}),
-    ...(eski && (eski.son || ayni) ? { okuma: eski.okuma || null, yazi: eski.yazi || null, yaziZaman: eski.yaziZaman || 0, ...(eski.kalip ? { kalip: true } : {}), ...(eski.kanalMesaj ? { kanalMesaj: eski.kanalMesaj } : {}), ...(eski.dugme ? { dugme: eski.dugme } : {}) } : {}) };
+    ...(eski && (eski.son || ayni) ? { okuma: eski.okuma || null, yazi: eski.yazi || null, yaziZaman: eski.yaziZaman || 0, ...(eski.kalip && eski.yazi ? { kalip: true } : {}), ...(eski.kanalMesaj ? { kanalMesaj: eski.kanalMesaj } : {}), ...(eski.dugme ? { dugme: eski.dugme } : {}) } : {}) };
   await ykYaz(c.env, `yk:m:${kod}`, model);
   // g: gruba SON geliş. Venom'un onay kartı bu andan eskiyse geçersizdir (model yeniden atıldı: yeni kart gider, eski onay / "paylaşma" sayılmaz).
   idx[kod] = { geldi: model.geldi, g: c.simdi, son: model.son, ...(model.yazi && idx[kod] && idx[kod].y ? { y: idx[kod].y, ...(idx[kod].t ? { t: idx[kod].t } : {}), ...(ekle ? { kme: 1 } : {}) } : {}), ...(idx[kod] && idx[kod].sd ? { sd: 1 } : {}), ...(idx[kod] && idx[kod].st ? { st: idx[kod].st } : {}), ...(idx[kod] && idx[kod].km ? { km: idx[kod].km } : {}) }; c.idxDegisti = true;
@@ -406,18 +406,19 @@ async function yaziUret(c, m) {
     if ((!y || !d.ok) && o) { dusen = dusen || (d.sorunlar || ["yazılamadı"])[0]; o = null; y = kayitYazisi({ ...m, okuma: null }); d = kanalLint(y, { kod: m.kod }); }
     return y && d.ok ? { yazi: y, okuma: o, ...ek, ...(dusen ? { dusen } : {}), kd } : { hata: `alt yazı kurala uymuyor: ${(d.sorunlar || ["yazılamadı"]).join("; ")}`, ...ek, kd };
   };
-  if (!claudeVar(c.env)) return kur(null); // yapay zekâ kapalı: cümlesiz kalıp
+  if (!claudeVar(c.env)) return { bekle: "yapay zekâ anahtarı bağlı değil", kd }; // CÜMLESİZ PAYLAŞIM YOK (Patron, 29 Aralık): modeller bekler, silinmez
   const onceki = (await cumleListesi(c)).filter((x) => x.kod !== m.kod);
   if (m.kalip) { // Kamil rengi kendisi yazdı (fotoğraf net değildi) ya da fotoğraf üç kez okunamadı: fotoğraf okutulmaz; cümle Kamil'in renginden yazılır
     const renkler = (m.renkler || []).map(renkCevir).filter(Boolean).map((r) => ({ en: r.en, fr: r.fr }));
-    if (!renkler.length) return kur(null);
+    if (!renkler.length) return { cumlesiz: "renk de yazılmamış", kd }; // cümle yazılacak bilgi yok: Kamil'e sorulur
     const b = await butceVar(c);
     if (b.bekle) return { bekle: b.bekle, kd };
     let r;
     try { r = await cumleYaz(c.env, { renkler, onceki, hesap: c.hesap || c.simdi }); }
-    catch (e) { if (bakiyeHatasi(e)) { await bakiyeKaydi(c.env, "kemal", c.simdi); return { bekle: "yapay zekâ hesabının bakiyesi yok", kd }; } return kur(null, { ai: true, dusen: `cümle yazılamadı: ${aiHatasi(e)}` }); }
+    catch (e) { if (bakiyeHatasi(e)) { await bakiyeKaydi(c.env, "kemal", c.simdi); return { bekle: "yapay zekâ hesabının bakiyesi yok", kd }; } return { hata: `cümle yazılamadı: ${aiHatasi(e)}`, ai: true, kd }; }
     const s = r.ok ? cumleSec(r.secenekler, r.secim, onceki) : { cumle: null, dusen: [r.neden] };
-    return kur(s.cumle ? { parca: "", renkler: [], detay: "", cumle: s.cumle, foto: null } : null, { ai: true, usd: r.usd || 0, ...(s.cumle ? {} : { dusen: s.dusen[0] }) });
+    if (!s.cumle) return { hata: `vurucu cümle yazılamadı: ${s.dusen[0] || "seçenek yok"}`, ai: true, usd: r.usd || 0, kd }; // yeniden denenir
+    return kur({ parca: "", renkler: [], detay: "", cumle: s.cumle, foto: null }, { ai: true, usd: r.usd || 0 });
   }
   const kareler = kareListesi(m);
   if (!kareler.length) return { sor: "okunacak fotoğraf yok", kd };
@@ -450,13 +451,30 @@ async function yaziUret(c, m) {
   const medya = ilk > 0 ? [m.medya[ilk], ...m.medya.filter((_, i) => i !== ilk)] : null;
   return { ...kur({ parca: o.parca || "", renkler: o.renkler || [], detay: o.detay || "", cumle: s.cumle, foto: anahtar }, { ai, usd, ...(s.cumle ? {} : { dusen: s.dusen[0] || "cümle seçeneği yok" }) }), ...(medya ? { medya } : {}) };
 }
+// Fotoğraf okunamadı / vurucu cümle yazılamadı: grupta Kamil'e BİR soru (kural 115, 117). Gittiyse model "soruda" bekler; true döner.
+const OKUNAMADI_SORUSU = (kod) => `${kod}: fotoğrafı okuyamadım, vurucu cümleyi yazamadım; cümlesiz paylaşmıyorum. Daha net bir fotoğraf atın ya da modelin rengini bu mesaja cevap olarak yazın (örnek: ${kod} siyah beyaz).`;
+async function kamileSor(c, idx, kod, m, soru, ozet) {
+  const k = await isKapisi(c.env, "kemal", "kodsuz_foto_sorusu", { kod, simdi: c.simdi });
+  if (!k.izin) return false;
+  const s = await cevapla(c, c.k.grup.id, m.mesaj || null, soru);
+  if (!s.ok) { c.hata = `gruba soru gitmedi: ${s.description}`; return false; }
+  idx[kod].soru = c.simdi; idx[kod].soruMesaj = s.result.message_id; c.idxDegisti = true;
+  await defterKural(c.env, "kemal", ozet, { kod, neden: "şüpheli bilgi uydurulmaz, cümlesiz paylaşılmaz; model bekler", kapi: k });
+  return true;
+}
 async function yazilariHazirla(c) {
   const idx = await idxAl(c);
   // Yeni paylaşım tasarımından ÖNCE yazılmış ve henüz paylaşılmamış yazılar geçersizdir: eski onay kartı da onunla birlikte düşer
   // (Venom kartı yazının özetiyle eşler). Bu modellerin yazısı yeni tasarımla yeniden yazılır; fotoğraflar yeniden İSTENMEZ.
+  // 29 Aralık (son satır "En gros"): 2. tasarımla yazılmış, paylaşılmamış yazı AYNI okumadan yeniden kurulur — fotoğraf okutulmaz, yapay zekâ çağrılmaz.
+  // Yazı değiştiği için eski onay kartı da düşer. Kurulamayan (cümlesi olmayan / denetimden geçmeyen) yazı aşağıdaki genel yola girer.
+  for (const k of Object.keys(idx)) if (!idx[k].son && idx[k].y && idx[k].t === 2) {
+    const m = await ykOku(c.env, `yk:m:${k}`, null), y = m && m.okuma && m.okuma.cumle ? kayitYazisi(m) : null;
+    if (y && kanalLint(y, { kod: k, cumleSart: true }).ok) { m.yazi = y; m.duzen = TASARIM; await ykYaz(c.env, `yk:m:${k}`, m); idx[k].y = yaziOzeti(y); idx[k].t = TASARIM; delete idx[k].yr; delete idx[k].hata; c.idxDegisti = true; }
+  }
   for (const k of Object.keys(idx)) if (!idx[k].son && idx[k].y && idx[k].t !== TASARIM) { delete idx[k].y; delete idx[k].yh; delete idx[k].yn; delete idx[k].yr; delete idx[k].hata; c.idxDegisti = true; }
   if (c.idxDegisti) { await ykYaz(c.env, "yk:modeller", idx); c.idxDegisti = false; }
-  const sira = Object.keys(idx).filter((k) => !idx[k].y && !idx[k].son && !idx[k].soru && !(idx[k].yh && c.simdi - idx[k].yh < 300 && c.simdi >= idx[k].yh)).sort((a, b) => idx[a].geldi - idx[b].geldi || a.localeCompare(b));
+  const sira = Object.keys(idx).filter((k) => !idx[k].y && !idx[k].son && !idx[k].soru && (idx[k].yn || 0) < YAZI_SON && !(idx[k].yh && c.simdi - idx[k].yh < 300 && c.simdi >= idx[k].yh)).sort((a, b) => idx[a].geldi - idx[b].geldi || a.localeCompare(b));
   const ekMedya = Object.keys(idx).filter((k) => idx[k].kme); // yazısı hazır modele yeni fotoğraf eklendi: onay kartı için o fotoğraflar da ortak kayda bırakılır (Venom kartı ondan sonra götürür)
   if (!sira.length && !ekMedya.length) return;
   const kapi = await isKapisi(c.env, "kemal", "kanal_paylasimi", { simdi: c.simdi });
@@ -477,24 +495,25 @@ async function yazilariHazirla(c) {
     if (n >= YAZI_TUR || Date.now() - bas > YAZI_SURE_MS) break;
     const m = await ykOku(c.env, `yk:m:${kod}`, null);
     if (!m || !(m.medya || []).length) { delete idx[kod]; c.idxDegisti = true; continue; }
-    if ((idx[kod].yn || 0) >= YAZI_DENEME && !m.kalip) m.kalip = true; // üç kez okunamadı: fotoğraf okutulmadan devam (model bekletilmez)
-    const r = await yaziUret(c, m);
+    let r = await yaziUret(c, m);
+    // CÜMLESİZ PAYLAŞIM YOK (Patron, 29 Aralık): vurucu cümlesi olmayan yazı hazır SAYILMAZ; grupta Kamil'e sorulur, model bekler.
+    if (r.yazi && !(r.okuma && r.okuma.cumle)) r = { cumlesiz: r.dusen || "vurucu cümle yazılamadı", ai: r.ai, usd: r.usd, kd: r.kd };
     if (r.ai) n++;
     if (r.usd) m.maliyet = usdTopla(m.maliyet, r.usd);
     if (!r.yazi && (r.kd || r.usd)) await ykYaz(c.env, `yk:m:${kod}`, m); // inen kart medyası ve harcama kayda geçer (yeniden indirilmez)
     if (r.bekle) { c.bekleme = `alt yazı bekliyor (${sira.length} model sırada, silinmedi): ${r.bekle}`; break; }
-    if (r.sor) { // UYDURULMAZ: grupta Kamil'e sorulur; model bekler, sıradakine geçilir
-      const k = await isKapisi(c.env, "kemal", "kodsuz_foto_sorusu", { kod, simdi: c.simdi });
-      if (!k.izin) { idx[kod].yh = c.simdi; c.idxDegisti = true; continue; }
-      const s = await cevapla(c, c.k.grup.id, m.mesaj || null, `${kod}: fotoğraftan rengi net okuyamadım (${String(r.sor).slice(0, 120)}). Rengi bu mesaja cevap olarak yazın (örnek: ${kod} siyah beyaz). Renk yazılmayacaksa "renk yok" yazın.`);
-      if (!s.ok) { idx[kod].yh = c.simdi; c.idxDegisti = true; c.hata = `gruba soru gitmedi: ${s.description}`; continue; }
-      idx[kod].soru = c.simdi; idx[kod].soruMesaj = s.result.message_id; c.idxDegisti = true;
-      await defterKural(c.env, "kemal", `${kod} rengi fotoğraftan okunamadı; gruba — Kamil'e — soruldu`, { kod, neden: "şüpheli bilgi uydurulmaz; model bekler", kapi: k });
-      continue;
+    if (r.sor || r.cumlesiz) { // UYDURULMAZ, CÜMLESİZ PAYLAŞILMAZ: grupta Kamil'e sorulur; model bekler, sıradakine geçilir
+      if (await kamileSor(c, idx, kod, m, r.sor ? `${kod}: fotoğraftan rengi net okuyamadım (${String(r.sor).slice(0, 120)}). Rengi bu mesaja cevap olarak yazın (örnek: ${kod} siyah beyaz).` : OKUNAMADI_SORUSU(kod), r.sor ? `${kod} rengi fotoğraftan okunamadı; gruba — Kamil'e — soruldu` : `${kod} için vurucu cümle yazılamadı (${String(r.cumlesiz).slice(0, 80)}); gruba — Kamil'e — soruldu, model bekliyor`)) continue;
+      idx[kod].yh = c.simdi; c.idxDegisti = true; continue;
     }
     if (r.hata) {
       idx[kod].yh = c.simdi; idx[kod].yn = (idx[kod].yn || 0) + 1; c.idxDegisti = true; c.hata = `${kod}: ${r.hata}`;
-      if (idx[kod].yn === YAZI_DENEME) await venomaBildir(c.env, "kemal", { anahtar: `yazi:${kod}:${c.simdi}`, kod, konu: `Kemal: ${kod} fotoğrafı ${YAZI_DENEME} kez okunamadı — vurucu cümle olmadan devam ediyor`, ayrinti: String(r.hata).slice(0, 200) });
+      // Üç kez olmadı: CÜMLESİZ PAYLAŞILMAZ — grupta Kamil'e BİR kez sorulur, model bekler (Patron, 29 Aralık). Kamil rengi yazarsa cümle o renkten yazılır
+      // (fotoğraf okutulmaz); daha net fotoğraf atarsa model baştan okunur. Cevaptan sonra da olmazsa (toplam YAZI_SON deneme) model bekler, Venom'a bildirilir.
+      if (idx[kod].yn === YAZI_DENEME) {
+        if (!(await kamileSor(c, idx, kod, m, OKUNAMADI_SORUSU(kod), `${kod} fotoğrafı ${YAZI_DENEME} kez okunamadı; gruba — Kamil'e — soruldu, model bekliyor`))) idx[kod].yn = YAZI_DENEME - 1; // soru gidemedi: sonraki denemede yeniden sorulur
+        await venomaBildir(c.env, "kemal", { anahtar: `yazi:${kod}:${idx[kod].g || 0}`, kod, konu: `Kemal: ${kod} fotoğrafı ${YAZI_DENEME} kez okunamadı — cümlesiz paylaşılmıyor, grupta Kamil'e soruldu; model bekliyor`, ayrinti: String(r.hata).slice(0, 200) });
+      } else if (idx[kod].yn === YAZI_SON) await venomaBildir(c.env, "kemal", { anahtar: `yazi-son:${kod}:${idx[kod].g || 0}`, kod, konu: `Kemal: ${kod} için vurucu cümle ${YAZI_SON} denemede yazılamadı — model bekliyor (gruba yeniden atılırsa baştan okunur)`, ayrinti: String(r.hata).slice(0, 200) });
       continue;
     }
     m.yazi = r.yazi; m.okuma = r.okuma; m.yaziZaman = c.simdi; m.duzen = TASARIM;
@@ -555,7 +574,7 @@ async function yeniYazilar(c) {
 
 // ---------- kanal (sadece Patron açınca): saat, sıra, Venom kapısı, tek paylaşım ----------
 async function kanalAdimi(c) {
-  if (!c.kanalAcik) return;
+  if (!c.kanalAcik || c.kilit.dur) return; // dur: Patron paylaşımı durdurdu ("paylaşım başlasın" diyene kadar)
   const d = c.d;
   if (!d.kanal || c.simdi - d.kanal.zaman > 6 * 3600) {
     const s = await tg(c, "getChat", { chat_id: `@${KANAL_ADRESI.split("/")[1]}` });
@@ -594,13 +613,13 @@ async function kanalAdimi(c) {
   if (!z.izin) return;
   // Sıra: SADECE yeni tasarımla yazılmış, Kamil'in onayladığı (Venom'un kart kaydı; onaylanan yazı = şimdiki yazı) ve daha önce paylaşılmamış modeller.
   const kartlar = (await ykOku(c.env, "yv:kartlar", {})) || {}, bekle = gece ? 300 : 3600;
-  const sira = Object.keys(idx).filter((k) => idx[k].y && idx[k].t === TASARIM && !idx[k].son && kartlar[k] && kartlar[k].durum === "onay" && kartlar[k].ozet === idx[k].y && (kartlar[k].zaman || 0) >= (idx[k].g || 0) && !(idx[k].hata && c.simdi - idx[k].hata < bekle))
+  const sira = Object.keys(idx).filter((k) => idx[k].y && idx[k].t === TASARIM && !idx[k].son && kartlar[k] && kartlar[k].durum === "onay" && kartlar[k].ozet === idx[k].y && (kartlar[k].zaman || 0) >= Math.max(idx[k].g || 0, c.kilit.onayBasi) && !c.kilit.beklet.has(k) && !(idx[k].hata && c.simdi - idx[k].hata < bekle))
     .sort((a, b) => (kartlar[a].karar || 0) - (kartlar[b].karar || 0) || idx[a].geldi - idx[b].geldi || a.localeCompare(b));
   if (!sira.length) return;
   const kod = sira[0], m = await ykOku(c.env, `yk:m:${kod}`, null);
   const sorun = async (neden) => { idx[kod].hata = c.simdi; c.idxDegisti = true; c.hata = `${kod}: ${neden}`; await venomaBildir(c.env, "kemal", { anahtar: `kanal:${kod}:${neden}`.slice(0, 100), kod, konu: `Kemal: ${kod} kanala paylaşılamadı — ${neden}` }); };
   if (!m || !(m.medya || []).length) return sorun("model kaydı ya da medyası yok");
-  const yazi = m.yazi, denetim = kanalLint(yazi, { kod });
+  const yazi = m.yazi, denetim = kanalLint(yazi, { kod, cumleSart: true });
   if (!yazi || yazi !== kayitYazisi(m) || yaziOzeti(yazi) !== idx[kod].y) return sorun("alt yazı kayıtla tutmuyor");
   if (!denetim.ok) return sorun(`alt yazı kurala uymuyor: ${(denetim.sorunlar || ["yazılamadı"]).join("; ")}`);
   const sayfa = Boolean(idx[kod].st), dugme = kanalDugmeleri(kod, { sayfa }), dugmeD = dugmeDenetimi(dugme, { kod });
@@ -627,7 +646,7 @@ async function kanalAdimi(c) {
 // Model siteye girince: paylaşımın "🌐 Website" düğmesi modelin sitedeki KENDİ sayfasına çevrilir (kural 125: "modelin kendi sayfası; yoksa
 // wearvolonte.com"). Yazıya ve fotoğrafa dokunulmaz; sadece kendi paylaşımının düğmesi değişir.
 async function siteDugmesi(c) {
-  if (!c.kanalAcik || !c.d.kanal || (c.d.notBekleyen && c.d.notBekleyen.kod)) return;
+  if (!c.kanalAcik || c.kilit.dur || !c.d.kanal || (c.d.notBekleyen && c.d.notBekleyen.kod)) return;
   const idx = await idxAl(c), l = Object.keys(idx).filter((k) => idx[k].sd && idx[k].son && idx[k].st).slice(0, 12);
   if (!l.length) return;
   const kapi = await isKapisi(c.env, "kemal", "kanal_paylasimi", { simdi: c.simdi });
@@ -680,6 +699,7 @@ async function kemalTuru(env, simdi, kapi) {
   const venomDurum = (await ykOku(env, "yv:durum", null)) || {}; // sadece OKUNUR: Patron günlük tavanda "bugün devam et" dedi mi
   const c = { env, simdi, d, k, kapi, kanalAyar, gece: geceModu(kanalAyar, simdi), siteHazir: Boolean(kanalAyar && kanalAyar.site === true), gunDur: venomDurum.gunDur || null, kanalAcik: Boolean(kanalAyar && kanalAyar.acik === true), izinli: new Set([...(k.patron || []).map((p) => String(p.id)), ...(k.grup ? [String(k.grup.id)] : [])]), gonderim: 0, reddedilen: [], degisti: false, kDegisti: false, idxDegisti: false, hata: null, bekleme: null };
   // Turun içindeki GERÇEK an: tur uzun sürebilir (fotoğraf indirme, okuma); iki paylaşım arası turun başladığı anla ölçülmez (ders 95).
+  c.kilit = paylasimKilidi(kanalAyar);
   const t0 = Date.now(); c.an = typeof env.SIMDI === "function" ? () => Number(env.SIMDI()) || simdi : () => simdi + Math.floor((Date.now() - t0) / 1000);
   const bitir = async (durum) => {
     if (c.degisti) await ykYaz(env, "yk:durum", d);
@@ -690,7 +710,7 @@ async function kemalTuru(env, simdi, kapi) {
     // Claude Code'un okuyabildiği özet: paylaşılmamış modellerin yazısı (medya sayısı, cümle var mı, gerçek maliyet $)
     const yazilar = {};
     for (const x of kodlar.filter((y) => !idx[y].son && simdi - (idx[y].g || 0) < 3 * 86400).sort((a, b) => idx[b].geldi - idx[a].geldi).slice(0, 15)) { const mm = await ykOku(env, `yk:m:${x}`, null).catch(() => null); if (mm) yazilar[x] = { medya: (mm.medya || []).length, hazir: Boolean(idx[x].y && idx[x].t === TASARIM), cumle: Boolean(mm.okuma && mm.okuma.cumle), usd: mm.maliyet || 0, yeniYazi: mm.yeniYazi || 0 }; }
-    return nabiz(env, simdi, { yazilar, durum, bot: d.bot ? d.bot.kullanici : null, kitap: kapi.surum, patron: (k.patron || []).length, grup: k.grup ? k.grup.ad : null, yonetici: k.grup ? Boolean(k.grup.yonetici) : null, adayGrup: Object.keys(d.adayGrup || {}).length, model: kodlar.length, bekleyen: Object.keys(d.albumler || {}).length, yaziBekleyen: kodlar.filter((x) => !idx[x].y && !idx[x].son).length, sirada: kodlar.filter((x) => idx[x].y && !idx[x].son).length, soruda: kodlar.filter((x) => idx[x].soru && !idx[x].son).length, kanal: c.kanalAcik ? (c.gece ? "açık (bu gece düzeni)" : "açık") : "kapalı", site: c.siteHazir, sitede: env.SITE ? kodlar.filter((x) => idx[x].st).length : null, siteBekleyen: env.SITE ? kodlar.filter((x) => idx[x].son && !idx[x].st).length : null, siteHata: c.siteHata || c.siteBekleme || null, yapayZeka: claudeVar(env) ? "bağlı" : "bağlı değil", paylasim: (d.paylasimlar || []).length, hata: c.hata, bekleme: c.bekleme, reddedilen: c.reddedilen.length });
+    return nabiz(env, simdi, { yazilar, durum, bot: d.bot ? d.bot.kullanici : null, kitap: kapi.surum, patron: (k.patron || []).length, grup: k.grup ? k.grup.ad : null, yonetici: k.grup ? Boolean(k.grup.yonetici) : null, adayGrup: Object.keys(d.adayGrup || {}).length, model: kodlar.length, bekleyen: Object.keys(d.albumler || {}).length, yaziBekleyen: kodlar.filter((x) => !idx[x].y && !idx[x].son).length, sirada: kodlar.filter((x) => idx[x].y && !idx[x].son).length, soruda: kodlar.filter((x) => idx[x].soru && !idx[x].son).length, kanal: c.kilit.dur ? "durduruldu (Patron)" : c.kanalAcik ? (c.gece ? "açık (bu gece düzeni)" : "açık") : "kapalı", site: c.siteHazir, sitede: env.SITE ? kodlar.filter((x) => idx[x].st).length : null, siteBekleyen: env.SITE ? kodlar.filter((x) => idx[x].son && !idx[x].st).length : null, siteHata: c.siteHata || c.siteBekleme || null, yapayZeka: claudeVar(env) ? "bağlı" : "bağlı değil", paylasim: (d.paylasimlar || []).length, hata: c.hata, bekleme: c.bekleme, reddedilen: c.reddedilen.length });
   };
   if (!d.bot || simdi - d.bot.zaman > 6 * 3600) {
     const ben = await tg(c, "getMe");

@@ -120,7 +120,7 @@ test("SİTE YAZISI (kural 119, yeni paylaşım tasarımı): alt yazıdan ayrıl�
   const k = siteKaydi(m, { fotolar: ["yeni/5079/1-1.jpg"], eklenme: "t" });
   assert.deepEqual(k, { kod: "5079", baslik: "Jumpsuit & Blazer", bedenler: "36-38-40-42 / 44-46-48-50", renkler: [{ en: "white", fr: "blanc", ru: "белый" }], aciklama: { en: C.en, fr: C.fr, ru: "" }, fotolar: ["yeni/5079/1-1.jpg"], videolar: [], eklenme: "t" });
   assert.deepEqual(siteSorunlari(k), []);
-  for (const yok of ["VOLONTE ROSE", "Live your life", "Laleli", "Wholesale", "Vente en gros", "Nº", "wa.me", "WhatsApp", "Order", "<b>", "blockquote"]) assert.ok(!JSON.stringify(k).includes(yok), `site kaydında "${yok}" olmamalı (imza, adres ve düğmeler siteye girmez)`);
+  for (const yok of ["VOLONTE ROSE", "Live your life", "Laleli", "Wholesale", "Vente en gros", "En gros", "Nº", "wa.me", "WhatsApp", "Order", "<b>", "blockquote"]) assert.ok(!JSON.stringify(k).includes(yok), `site kaydında "${yok}" olmamalı (imza, adres ve düğmeler siteye girmez)`);
   assert.deepEqual(siteKaydi({ kod: "3701", yazi: kisa, bedenler: "38-44", renkler: ["siyah", "kırmızı"] }).renkler.map((r) => r.en), ["black", "red"]);
   // düzeltmede yazıdan çıkarılan renk yerinden de çıkar; yazıda hiç geçmeyen renk kalır
   assert.deepEqual(duzeltmeRenkleri([{ en: "ivory" }, { en: "gold" }], "Ivory set with gold buttons.", "Ivory set.").map((r) => r.en), ["ivory"]);
