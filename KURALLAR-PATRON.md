@@ -1,12 +1,14 @@
 # KURALLAR-PATRON.md — TEK KURAL KİTABI
 
-Sürüm: 2026-11-17.8
+Sürüm: 2026-12-28.1
 
-Bu kitap Patron'un kalıcı kurallarıdır. Bütün botlar (Venom, Sami, Kemal, Selin, Pelin, Nora ve sonradan gelecek her bot) kurallarını SADECE buradan okur: her bot ORTAK bölümünü, kendi bölümünü, PARA SINIRLARI ve KORUNAN AKIŞLAR bölümünü okur.
+Bu kitap Patron'un kalıcı kurallarıdır. Bütün botlar (Venom, Sami, Kemal, Selin, Pelin, Nora ve sonradan gelecek her bot) kurallarını SADECE buradan okur: her bot ORTAK bölümünü, kendi bölümünü, PARA SINIRLARI ve KORUNAN AKIŞLAR bölümünü okur, YENİ DÜZEN bölümünü ve İŞ TABLOSU'nu okur.
 Claude Code her yeni işe başlamadan önce bu kitabı ve `DERSLER.md` dosyasını okur. Her raporun son satırı:
 `KURALLAR-PATRON.md okundu, X kural kontrol edildi, ihlal yok / ihlal: …`
 Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satırı değişir, `python3 araclar/kitap-yukle.py` ile bütün botlara aynı anda gider ve raporda "kitaba eklendi" yazılır.
 (Bu depo herkese açık: burada kişi kimliği, telefon, fiyat, anahtar YOK.)
+
+28 Aralık 2026: Patron'un "28.12 gece" talimatıyla yeni baskı. 1–100 aynen duruyor (silinmedi, numaraları değişmedi); 101'den sonrası YENİ DÜZEN bölümündedir ve eski kurallarla çelişirse YENİ DÜZEN geçerlidir. Kitabın sonundaki İŞ TABLOSU'nu botlar kodla okur: tabloda olmayan ya da KAPALI yazan iş yapılmaz.
 
 13 Kasım: Patron'un 12 Kasım "TEK KİTAP, TEK DEFTER, DERS DEFTERİ" kararlarıyla yeni baskı. 1–36 eski numaralarını korur (4, 6, 15, 24 ve 29 Patron'un 12 Kasım kararıyla güncellendi); 37'den sonrası yenidir. Henüz kurulmamış kararlar (Kemal döngü sırası ve yeni paylaşım düzeni, Pelin iki onay, Nora iki senaryo, Venom yönetim işleri) kuruldukları gece kitaba girer. 13 Kasım akşamı Patron 75 ve 76'yı ekledi (korunan akışlar).
 
@@ -141,3 +143,63 @@ Patron yeni kalıcı kural verdiğinde aynı anda buraya eklenir, sürüm satır
 98. ANA KURAL — her iş Venom'un kapısından geçer (KURULUYOR: kurulup Patron açana kadar bütün botlar bugünkü gibi çalışır): Sami, Kemal, Selin, Pelin, Nora hiçbir işi Venom'un bilgisi ve onayı olmadan yapmaz, hiçbir şey göndermez (kart, mesaj, paylaşım, SOLD OUT, silme, repete, mutabakat, ödeme). Her iş, her cevap, her düğme basışı ve her hata anında tek deftere yazılır; Venom "kaydım yok, göremiyorum" diyemez. Kitaptaki kurala uyan günlük rutin işleri Venom kurala göre kendisi onaylar ve sadece deftere yazar (işler yavaşlamaz); para harcayan, fabrikaya ya da müşteriye giden, silen ya da kurala uymayan işler Venom'un kontrolünden geçer, gerçek karar gerekiyorsa Patron'a tek kart gelir. Venom bir işi onaylamazsa sebebini deftere yazar, sorunu kendisi çözmeye çalışır; çözemezse en geç 2 saatte Patron'a tek satır yazar. Korunan akışlara (eksik listesi, fabrika / repete, Selin–Merdan, cuma mutabakatı, kanal paylaşımı) sadece bu kapı eklenir, işleyişleri değişmez.
 99. SOLD OUT kök kuralı: hiçbir bot Sami'nin güncel stoğunu kontrol etmeden SOLD OUT yapamaz; iki mağaza toplamı 0 değilse SOLD OUT yoktur. Stok okunamazsa ne SOLD OUT ne silme yapılır, sadece Venom'a "okunamadı" yazılır. Her SOLD OUT Venom'dan geçer; Venom stokla karşılaştırır, tutmazsa durdurur. Stoğu olan modelin kanalda ya da sitede SOLD OUT (yazı ya da görsel) görünmesi hatadır, görülünce düzeltilir.
 100. Elemanlar sadece Venom'la konuşur (KURULUYOR: kurulup Patron "aç" diyene ve duyuru gidene kadar bütün botlar elemanlarla bugünkü gibi çalışır, hiçbir bot elemana cevap vermeyi kesmez) (Hemra, Merdan, Aziz, Janet, Şohrat ve sonra gelecekler; fabrikalar — Fuat, Sinem, Nuri, Celal — şimdilik eski yoldan devam eder). Sami, Kemal, Selin, Pelin, Nora arka planda çalışır: elemana direkt mesaj ya da kart göndermez, elemandan direkt cevap almaz. Botun eleman işi Venom'a gelir; Venom kontrol edip elemana kendisi gönderir, cevabı ilgili bota geri verir. Eleman Venom'a ne yazarsa Venom doğru bota iletir (stok / fiyat / repete Sami'ye, fotoğraf / site Selin'e, kanal Kemal'e, video Pelin'e) ve botun cevabını elemana geri verir. Zincirler aynen kalır (Selin ↔ Merdan fotoğraf listesi; Sami ↔ Hemra / Aziz / Merdan eksik listesi marka bazında ayrı, repete, stok, onaylar; Janet fiyat; Pelin mağaza hattı): kim kiminle çalışıyorsa, saatler, sıralar, düğmeler değişmez; sadece yol Venom olur. Venom'a gelen ve Venom'dan giden her mesaj tek defterdedir (kim, ne zaman, ne yazdı, hangi bota gitti, ne cevap geldi, iş kapandı mı); Venom her işin sahibidir, iş kapanmadan bırakmaz. Elemanlar Venom'da sadece kendi işlerini görür; para, finans, kurallar, mutabakat, bot komutları ve ACİL DURDUR elemanlara kapalıdır; her eleman Telegram kimliğiyle tanınır. Venom isteği net anlamazsa "Şunu anladım: … Doğru mu?" diye sorar; kod, renk, beden ve marka içeren işlerde bu kontrolü hep yapar. Elemanlar sesli mesaj atabilir; Venom Türkçe ve Rusça çalışır. Her elemana 09:30'da "Bugünkü işlerin" mesajı gider; akşam yapılmayanlar Patron'a raporda tek satırla gelir. Yedek yol: Venom 10 dakika cevap vermezse ya da çökerse botlar o iş için eski yoldan elemana gider, Patron'a tek satır haber gelir. Elemanlara "artık sadece Venom'a yazın" duyurusu Patron'un onayıyla, mesai saatinde gider.
+
+## YENİ DÜZEN
+(28 Aralık 2026, Patron. Plan ve proje değişmedi: onaylı kurallar ve akışlar duruyor; eski hatalar kodla engelleniyor ve sistem yeni botlara taşınıyor. ANA İLKE: her şey Venom'dan geçer, Venom her şeyi bilir; Venom önce kendisi çözer, Patron'a sadece çözülmüş hali ya da gerçek karar gelir.)
+101. Black Rose ortaklığı bitti: eski kanal, eski Telegram hesabı ve eski botların hepsi iptaldir ve güvenilmez sayılır; hiçbir bot eski botlardan mesaj almaz, eski botlara, eski kanala, eski hesaba ya da eski gruplara mesaj göndermez. Bu bölüm önceki kurallarla çelişirse bu bölüm geçerlidir; kapalı işlerle ilgili eski kurallar silinmedi, o işler Patron'un kararıyla yeniden açılana kadar askıdadır.
+102. Marka VOLONTE ROSE'dur (tescilli), slogan "Live your life"; kanalda, sitede ve botların yazdığı hiçbir yazıda başka marka adı geçmez (Black Rose asla geçmez).
+103. Çalışan botlar sadece Venom (@VolonteRoseVenomBot), Kemal (@VolonteRoseKemalBot) ve Selin'dir (@VolonteRoseSelinBot); Sami, Pelin ve Nora kapalıdır; eksik listesi, fabrika / repete, cuma mutabakatı ve Celal işleri kapalıdır.
+104. Sami kapalı olduğu için stok okunamaz: hiçbir bot SOLD OUT yapmaz, model silmez; stoğa bağlı başka hiçbir yazı (BACK IN STOCK, siteden kaldırma, site stok işareti) da yazılmaz. Silme istenirse Venom yapmaz, Patron'a gerçek karar olarak sorar.
+105. TEK KİTAP: bütün botlar kuralları sadece bu kitaptan okur; ayrı kural dosyası ve kopya tutulmaz. Botlar kendi başına kural ekleyemez: Patron'un yeni kalıcı talimatı Venom'da kural önerisi olarak bekler, kitaba sadece Patron'un sözüyle yazılır.
+106. OKUMADAN İŞ YOK: her bot her işten önce kitabı ve o işin kuralını (İŞ TABLOSU) okur; kitap okunamıyorsa, iş tabloda yoksa ya da tabloda KAPALI yazıyorsa bot işi yapmaz, deftere yazar ve Venom'a bildirir.
+107. TEK DEFTER: bütün botlar tek deftere yazar: ne yaptı, neden yaptı, hangi kurala dayandı.
+108. DERS DEFTERİ: her hata DERSLER.md'ye yazılır (tarih, hata, kök sebep, kalıcı kural); botlar işe başlamadan ders defterini okur, okuyamıyorsa işe başlamaz.
+109. VENOM KAPISI: Kemal ve Selin'in her işi Venom'dan geçer; Venom her şeyi bilir. Kurala uyan rutin işi Venom kurala göre kendisi onaylar ve deftere yazar; Patron'a sadece gerçek karar gelir (para, silme, fabrika siparişi, kural değişikliği).
+110. VENOM ÖNCE ARAŞTIRIR: sorun çıkınca Venom önce kitaba ve deftere bakar, kendisi çözer; çözemezse Patron'a tek mesajla gelir: "sorun ne, ne denedim, önerim ne". Kitapta olmayan konuda uydurmaz: "kitapta yok, Patron'a soruyorum" der.
+111. ÇELİŞKİ KONTROLÜ: yeni talimat eski kuralla çelişirse bot uygulamaz, Venom'a bildirir; Venom Patron'a sorar: "çelişki var: eski kural … / yeni talimat …".
+112. Kamil'le ilgili sorular Kamil'e gider, Patron'a değil.
+113. Kemal'in hedefi sadece t.me/volonte_official kanalıdır (VOLONTE ROSE); Kemal başka hiçbir kanala paylaşım yapmaz.
+114. Kemal'in kaynağı sadece "VOLONTE Yeni Modeller" grubudur: Kamil yeni model fotoğraflarını koduyla gruba atar, Kemal alt yazıyı yazar, Venom onaylar (kurala uyuyorsa kendisi), paylaşım kanala gider. Eski VOLONTE ya da Black Rose fotoğrafı asla paylaşılmaz. Müşteri bu grubu görmez.
+115. Kodsuz fotoğraf gelirse Kemal Patron'a değil, grupta Kamil'e sorar; kod gelmeden paylaşmaz.
+116. Kanal paylaşımı 09:00–21:00 arasındadır; şimdilik günde 4–5 model paylaşılır (üst sınır 12); iki paylaşım arası en az 60 dakikadır; bütün modeller paylaşılmadan aynı model tekrar paylaşılmaz.
+117. Alt yazı kuralları: içerik kod, renk, beden ve "Wholesale"; dil EN + FR + RU (kısa); abartı yok ("en ucuz", "garanti", "son fırsat" yazılmaz); büyük harfle bağırma yok; en fazla 3 emoji; başka marka adı yok; fiyat yok; son satır her zaman sipariş satırıdır: "Order: " ve sipariş hattının wa.me bağlantısı.
+118. Sitedeki eski VOLONTE ve Black Rose fotoğraf ve videoları silinmez, gizlenir; önce tam yedek alınır ve listesi kaydedilir (geri açılabilir). Ana sayfada "New collection coming soon / Nouvelle collection bientôt" yazar.
+119. Selin yeni modelleri aynı gruptan koduyla alır ve siteye koyar (Venom'dan geçerek). Sitedeki iletişim bilgisi sipariş hattının wa.me bağlantısı ve t.me/volonte_official'dır; eski kanal linki sitede bulunmaz.
+120. Venom Kemal'i ve Selin'i yönetir ve sabah tek kısa rapor yazar: dün paylaşılan model sayısı, kanal abone sayısı, sorun var mı.
+121. Ofis ekranı sadece izleme içindir; ofisten botlara iş ya da mesaj verilmez.
+122. Venom, Kemal ve Selin'in toplam yapay zekâ harcaması günde 3 $'ı geçerse botlar yapay zekâ işini durdurur ve Venom Patron'a sorar.
+123. Bot anahtarları sadece Cloudflare'de gizli olarak durur; hiçbir dosyaya, GitHub'a ya da rapora yazılmaz.
+124. Black Rose mağaza köprüsü açık kalır ama verisi sadece ayrı ve salt-okunur arşive yazılır; botların stoğuna, raporlarına ve kararlarına karışmaz. Vegawin'e hiçbir şey yazılmaz.
+
+## İŞ TABLOSU
+Botlar bu tabloyu kodla okur (kural 106). Her satır: iş | bot | AÇIK ya da KAPALI | dayandığı kurallar | kim karar verir (rutin: bot kuralı okuyup yapar; venom: Venom'un kapısından geçer; patron: Patron'un kararı gerekir).
+- kanal_paylasimi | kemal | AÇIK | 113, 114, 116, 117 | venom
+- grup_fotograf_alma | kemal | AÇIK | 114 | rutin
+- kodsuz_foto_sorusu | kemal | AÇIK | 115 | rutin
+- deneme_alt_yazisi | kemal | AÇIK | 117 | rutin
+- site_yeni_model | selin | AÇIK | 119 | venom
+- site_vitrin | selin | AÇIK | 118, 119 | rutin
+- sabah_raporu | venom | AÇIK | 120 | rutin
+- patron_sohbeti | venom | AÇIK | 8, 11, 110 | rutin
+- sorun_arastirma | venom | AÇIK | 110 | rutin
+- kamile_soru | venom | AÇIK | 112 | rutin
+- kural_onerisi | venom | AÇIK | 105, 111 | patron
+- harcama_uyarisi | venom | AÇIK | 122 | rutin
+- sold_out | hepsi | KAPALI | 104 | patron
+- back_in_stock | hepsi | KAPALI | 104 | patron
+- model_silme | hepsi | KAPALI | 104 | patron
+- paylasim_silme | hepsi | KAPALI | 104 | patron
+- siteden_kaldirma | hepsi | KAPALI | 104 | patron
+- site_stok_isareti | hepsi | KAPALI | 104 | patron
+- eski_medya_paylasimi | hepsi | KAPALI | 114 | patron
+- musteri_paylasimi | kemal | KAPALI | 114 | patron
+- eksik_listesi | hepsi | KAPALI | 103 | patron
+- fabrika_repete | hepsi | KAPALI | 103 | patron
+- cuma_mutabakati | hepsi | KAPALI | 103 | patron
+- celal_isleri | hepsi | KAPALI | 103 | patron
+- sami_isleri | hepsi | KAPALI | 103 | patron
+- pelin_uretimi | hepsi | KAPALI | 103 | patron
+- ekip_kartlari | hepsi | KAPALI | 103 | patron
+- fotograf_listesi | selin | KAPALI | 103 | patron
+- aksam_raporu | venom | KAPALI | 120 | patron
+- ofis_sohbeti | hepsi | KAPALI | 121 | patron

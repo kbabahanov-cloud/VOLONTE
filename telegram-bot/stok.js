@@ -514,7 +514,10 @@ export class StokDeposu {
         k.chat != null ? String(k.chat) : null, k.mesaj != null ? Number(k.mesaj) : null, k.tur === "kart" ? "bekliyor" : null, k.sonuc ? String(k.sonuc).slice(0, 200) : null, k.deneme ? 1 : 0,
         k.tur === "kart" && (k.cbler || []).length ? `|${k.cbler.map((x) => String(x).replace(/[%_|]/g, "")).join("|")}|` : null);
     }
-    if (Math.random() < 0.02) this.sql.exec("DELETE FROM isd WHERE zaman < ?", Math.floor(Date.now() / 1000) - 35 * 86400);
+    // 28 Aralık: temizlik gerçek saate ve zara bağlıydı (testler rastgele kırılıyordu — ders 36, 90). Artık yazılan satırın KENDİ saatine göre
+    // ve belirli: son yazılan satırın saati 50'ye tam bölünüyorsa (yaklaşık 50 yazmada bir) o saatten 35 gün eskiler silinir.
+    const sonZaman = Math.max(0, ...(kayitlar || []).slice(0, 50).map((k) => Number(k.zaman) || 0)) || Math.floor(Date.now() / 1000);
+    if (sonZaman % 50 === 0) this.sql.exec("DELETE FROM isd WHERE zaman < ?", sonZaman - 35 * 86400);
     // 12 Kasım (TEK DEFTER): depo kendi bakımını kendisi yapar — yarım saatte bir, bir yazma sırasında (yeni zamanlayıcı yok):
     // kapanması gereken kartlar kapanır, anlık görüntü ("defter:tek") yenilenir. Hata olursa yazma etkilenmez.
     try {

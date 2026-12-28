@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Kemal'i (volonte-asistan) Cloudflare'e yükler: test → paket → yükleme.
-# Gizli anahtarlar (BOT_TOKEN, WEBHOOK_SECRET, ANTHROPIC_API_KEY) korunur.
+# Kemal'i (volonte-asistan) Cloudflare'e yükler — YENİ DÜZEN (28 Aralık 2026, kitap kural 101–124): test → paket → yükleme → doğrulama → dakikalık tur.
+#  • Gizli anahtarlar (BOT_TOKEN vb.) korunur; bu betik hiçbirini okumaz, yazmaz.
+#  • Kişi / grup / kanal kimliği BAĞLANMAZ: yeni Kemal Patron'u tek seferlik eşleşme koduyla, grubu Patron hesabı botu ekleyince tanır.
+#  • Dış adres AÇILMAZ: Kemal Telegram'ı dakikada bir kendisi yoklar.
+#  • Venom ve Selin bağlantısı YOKTUR: Venom yeni düzenle uyanana kadar kanala paylaşım yapılamaz (kural 109).
+#  • Kitap ortak kayıtta güncel değilse Kemal işe başlamaz: önce `python3 araclar/kitap-yukle.py`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 npm test 2>&1 | grep -E "^# (pass|fail)"
@@ -11,9 +15,18 @@ sed 's#from "./worker.js"#from "./dist/worker.js"#; s#import("./worker.js")#impo
 node --test test-dist.mjs >/dev/null 2>&1 || { rm -f test-dist.mjs; echo "PAKET TESTİ GEÇMEDİ"; exit 1; }
 rm -f test-dist.mjs
 HESAP=9b7e7d56c7c591fb6c69d2e372b04e27
+KV=cd4cd47b965142c6859bf702510166bb
 API=https://api.cloudflare.com/client/v4/accounts/$HESAP/workers/scripts/volonte-asistan
-source scripts/kimlikler.sh
-KIMLIK=$(kimlik_bagla ALLOWED_IDS EKIP_IDS MURAT_ID FABRIKA_SORUMLU AZIZ_ID BR_SORUMLU)
+# Kitap ortak kayıtta bu paketteki baskıyla aynı mı? Değilse yükleme durur (bot kitapsız işe başlamazdı; sebebi baştan söylenir).
+python3 - "$(curl -sS "https://api.cloudflare.com/client/v4/accounts/$HESAP/storage/kv/namespaces/$KV/values/kitap:surum")" <<'PY' || { echo "KİTAP ORTAK KAYITTA GÜNCEL DEĞİL — önce: python3 araclar/kitap-yukle.py"; exit 1; }
+import json, re, sys
+kitap = open("../KURALLAR-PATRON.md", encoding="utf-8").read()
+kayit = json.loads(sys.argv[1])
+surum = re.search(r"^Sürüm:\s*(\S+)", kitap, re.M).group(1)
+kural = len(re.findall(r"^\d+\. ", kitap, re.M))
+print("kitap:", surum, kural, "kural | ortak kayıt:", kayit.get("surum"), kayit.get("kural"))
+sys.exit(0 if kayit.get("surum") == surum and kayit.get("kural") == kural else 1)
+PY
 META=$(mktemp)
 # StokDO (Sayım Sami, SQLite) ilk kez eklenirken göç (v1 → v2) bir kez gönderilir.
 ETIKET=$(curl -sS "https://api.cloudflare.com/client/v4/accounts/$HESAP/workers/scripts" | python3 -c 'import sys,json;print(next((s.get("migration_tag") or "") for s in json.load(sys.stdin)["result"] if s["id"]=="volonte-asistan"))')
@@ -22,17 +35,13 @@ GOC=""
 cat > "$META" <<JSON
 {"main_module":"worker.js","compatibility_date":"2026-10-01","keep_bindings":["secret_text"],
  "placement":{"region":"aws:us-east-1"}, $GOC
- "bindings":[{"type":"kv_namespace","name":"KAYIT","namespace_id":"cd4cd47b965142c6859bf702510166bb"},
+ "bindings":[{"type":"kv_namespace","name":"KAYIT","namespace_id":"$KV"},
              {"type":"durable_object_namespace","name":"KATALOG","class_name":"KatalogDO"},
              {"type":"durable_object_namespace","name":"STOK","class_name":"StokDO"},
-             {"type":"images","name":"IMAGES"},
-             {"type":"service","name":"SELIN_DEPO","service":"volonte-selin","entrypoint":"SelinDepo"},
-             {"type":"service","name":"VENOM","service":"volonte-venom","entrypoint":"VenomKapi"},
-             $KIMLIK,
-             {"type":"plain_text","name":"SELF_URL","text":"https://volonte-asistan.volonte.workers.dev"},
-             {"type":"plain_text","name":"ANTHROPIC_MODEL","text":"claude-opus-5-5"},{"type":"plain_text","name":"BOT_ADI","text":"kemal"},
-             {"type":"plain_text","name":"MUSTERI_MODEL","text":"claude-sonnet-5-5"},
-             {"type":"plain_text","name":"KAGIT","text":"1"}]}
+             {"type":"plain_text","name":"BOT_ADI","text":"kemal"},
+             {"type":"plain_text","name":"BOT_KULLANICI","text":"VolonteRoseKemalBot"},
+             {"type":"plain_text","name":"KAGIT","text":"1"},
+             {"type":"plain_text","name":"DUZEN","text":"yeni"}]}
 JSON
 for bekle in 0 4 8 16; do
   sleep $bekle
@@ -41,4 +50,20 @@ for bekle in 0 4 8 16; do
   [[ "$sonuc" == True* ]] && break
 done
 rm -f "$META"
-curl -sS "$API/settings" | python3 -c 'import sys,json;d=json.load(sys.stdin)["result"];print("bağlantılar:",sorted(b["name"] for b in d["bindings"]))'
+[[ "$sonuc" == True* ]] || { echo "YÜKLENEMEDİ"; exit 1; }
+# Doğrulama: yeni düzen bağlı, eski kimlik / Venom / Selin bağlantısı yok, dış adres kapalı. Tutmazsa dakikalık tur AÇILMAZ.
+curl -sS "$API/settings" | python3 -c '
+import sys, json
+b = {x["name"]: x for x in json.load(sys.stdin)["result"]["bindings"]}
+print("bağlantılar:", sorted(b))
+sorun = []
+if (b.get("DUZEN") or {}).get("text") != "yeni": sorun.append("DUZEN=yeni bağlı değil")
+if (b.get("BOT_KULLANICI") or {}).get("text") != "VolonteRoseKemalBot": sorun.append("bot adı bağlı değil")
+if "BOT_TOKEN" not in b: sorun.append("bot anahtarı yok")
+yasak = [n for n, x in b.items() if x["type"] == "service" or n.endswith("_IDS") or n.endswith("_ID") or n.endswith("_SORUMLU")]
+if yasak: sorun.append("eski bağlantı duruyor: " + ", ".join(sorted(yasak)))
+if sorun: sys.exit("DOĞRULAMA TUTMADI: " + "; ".join(sorun))
+print("doğrulama: yeni düzen bağlı; eski kimlik / Venom / Selin bağlantısı yok")
+'
+curl -sS "$API/subdomain" | python3 -c 'import sys,json;d=json.load(sys.stdin)["result"];print("dış adres açık mı:", d.get("enabled"));sys.exit(1 if d.get("enabled") else 0)' || { echo "DIŞ ADRES AÇIK — dakikalık tur açılmadı"; exit 1; }
+curl -sS -X PUT "$API/schedules" -H "content-type: application/json" -d '[{"cron":"* * * * *"}]' | python3 -c 'import sys,json;d=json.load(sys.stdin);print("dakikalık tur:", d["success"], [s["cron"] for s in d["result"]["schedules"]])'

@@ -74,6 +74,8 @@ import { murat as muratId, muratMi, sorumlu as hemraId, denemeKaydi, denemeOzeti
 
 export { StokDO };
 import { sinirAsildiMi, buAyHarcanan, AYLIK_SINIR_USD, SINIR_MESAJI } from "./harcama.js";
+import { duzenAcik, eskiYolKapali, ESKI_YOL_CEVABI } from "./yeni-duzen.js"; // 28 Aralık 2026 (kural 101–124)
+import { yeniKemalZamanli } from "./kemal-yeni.js";
 
 const SAAT_FARKI = 3 * 60 * 60; // İstanbul, UTC+3
 const KANAL_ADI = "Volonteroseoffical";
@@ -231,6 +233,8 @@ export async function venomDugme(env, data, rid, kisi = null) {
 
 export default {
   async fetch(request, env) {
+    // YENİ DÜZEN (28 Aralık 2026, kural 101): eski botun bütün dış yolları kapalı. Yeni Kemal Telegram'ı kendisi yoklar (kemal-yeni.js).
+    if (eskiYolKapali(env)) return new Response("kapalı", { status: 404 });
     const url = new URL(request.url);
 
     if (request.method === "POST" && url.pathname === "/telegram") {
@@ -267,6 +271,7 @@ export default {
   // Zamanlanmış görev: BOT_TOKEN girildiyse webhook'u kendi adresine kurar.
   // Kuruluysa sadece kontrol eder, bir şey değiştirmez.
   async scheduled(event, env) {
+    if (duzenAcik(env)) { await yeniKemalZamanli(env, Math.floor(Date.now() / 1000)); return; } // YENİ DÜZEN: eski zamanlı işlerin HİÇBİRİ çalışmaz
     try { await kitapOku(env, "kemal"); } catch { /* 13 Kasım (kural 37): bot her çalışmada kitabın güncel sürümünü okur (ofis "kitap sürümü") */ }
     try { await patronDenemesi(env, "Kemal", telegram); } catch { /* */ }
     try { await soldOutTaramaAdimi(env, Math.floor(Date.now() / 1000)); } catch (e) { await env.KAYIT.put("kemal:soldoutTaramaHata", String(e && e.message).slice(0, 300), { expirationTtl: 86400 }).catch(() => null); }
@@ -824,6 +829,7 @@ export async function kanaldaPaylas(env, kod, ids, simdi, beden = null, { zamanl
 }
 
 async function telegramForm(env, metod, form) {
+  if (eskiYolKapali(env)) return ESKI_YOL_CEVABI;
   if (await patronaGider(env, form.get("chat_id"))) return formAktar(env, "kemal", metod, form, (m, g) => telegramGercek(env, m, g));
   { const el = await elemanFormYolu(env, "kemal", metod, form, (m, g) => tgHam(env, m, g)); if (el) return el; } // kural 100 (kapalı)
   const r = await fetch(`https://api.telegram.org/bot${String(env.BOT_TOKEN || "").trim()}/${metod}`, { method: "POST", body: form });
@@ -1402,6 +1408,7 @@ async function soldoutDosyasi(env) {
   f.append("caption", "SOLD OUT görseli (Kemal, eski paylaşımları gizlemek için)");
   f.append("disable_notification", "true");
   f.append("photo", new Blob([bayt], { type: "image/jpeg" }), "soldout.jpg");
+  if (eskiYolKapali(env)) return null;
   const r = await (await fetch(`https://api.telegram.org/bot${String(env.BOT_TOKEN || "").trim()}/sendPhoto`, { method: "POST", body: f })).json().catch(() => null);
   const id = r && r.ok && r.result.photo && r.result.photo.at(-1).file_id;
   if (id) await env.KAYIT.put("kemal:soldout:fileId", id);
@@ -2054,6 +2061,7 @@ export async function kanalVideo(env, t, aralik = null) {
   }
   const f = await telegram(env, "getFile", { file_id: k.file_id });
   if (!f.ok) return new Response(`dosya alınamadı: ${f.description || ""}`, { status: 404 });
+  if (eskiYolKapali(env)) return new Response("kapalı", { status: 404 });
   const r = await fetch(`https://api.telegram.org/file/bot${String(env.BOT_TOKEN).trim()}/${f.result.file_path}`, aralik ? { headers: { Range: aralik } } : {});
   const baslik = { "content-type": "video/mp4", "accept-ranges": "bytes", "cache-control": "private, max-age=3600" };
   for (const h of ["content-length", "content-range"]) if (r.headers.get(h)) baslik[h] = r.headers.get(h);
@@ -4068,6 +4076,7 @@ export class KatalogDO {
   }
   async fetch(istek) {
     const yol = new URL(istek.url).pathname;
+    if (yol.startsWith("/kemal/") && eskiYolKapali(this.env)) return new Response("kapalı", { status: 404 }); // yeni düzen: eski Kemal işleri (güncelleme, zamanlı iş, ofis sohbeti) kapalı
     if (yol.startsWith("/kemal/")) return this.kemal(yol, istek);
     if (yol === "/tepki") {
       const { id, toplam } = await istek.json();
@@ -4612,7 +4621,7 @@ async function telegram(env, metod, govde) {
   return r;
 }
 // 18 Kasım (kural 100, ELEMAN KAPISI — KAPALI): en alt gönderim. Kapı bir eleman için açıksa çağrı aynı içerikle Venom'dan gider; değilse buradan.
-const tgHam = async (env, m, g) => { const r = await fetch(`https://api.telegram.org/bot${String(env.BOT_TOKEN || "").trim()}/${m}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(g) }); return r.json().catch(() => ({ ok: false, description: `HTTP ${r.status}` })); };
+const tgHam = async (env, m, g) => { if (eskiYolKapali(env)) return ESKI_YOL_CEVABI; const r = await fetch(`https://api.telegram.org/bot${String(env.BOT_TOKEN || "").trim()}/${m}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(g) }); return r.json().catch(() => ({ ok: false, description: `HTTP ${r.status}` })); };
 async function telegramGercek(env, metod, govde) {
   // 10 Kasım (görev kâğıdı): satırda en fazla 2 düğme, yazı sınırı, hata bir kez düzeltilip denenir → "kemal:tgHatalar"; 🧪 DENEME kartı → "kemal:kanit"
   return guvenliGonder(env, "kemal", async (m, g) => (await elemanYolu(env, "kemal", m, g, (mm, gg) => tgHam(env, mm, gg))) || tgHam(env, m, g), metod, govde);

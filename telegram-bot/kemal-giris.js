@@ -2,9 +2,14 @@
 // (Testler worker.js'i doğrudan kullanır; "cloudflare:workers" sadece burada.)
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { botSagligi, sonHata } from "./saglik.js";
+import { eskiYolKapali } from "./yeni-duzen.js";
 import { venomDugme, venomMesaj, akisDenemesi, venomModelFoto, venomFotoTani, venomOzet, paylasimSil, paylasimDuzelt, venomCalistir, venomHatirlat, venomTasarim, venomSoldOut, venomMpIptal } from "./worker.js";
 export * from "./worker.js";
 export { default } from "./worker.js";
+// YENİ DÜZEN (28 Aralık 2026, kural 101, 104): aşağıdaki eski kapının HİÇBİR yolu çalışmaz (silme, SOLD OUT, düzeltme, eski kanal işleri dahil).
+// Yeni Kemal'in işi kemal-yeni.js'tedir; dışarıdan çağrılan kapısı yoktur.
+const KAPALI = { ok: false, kapali: true, neden: "yeni düzen: bu yol kapalı (kural 101)" };
+const eskiKapi = (C) => { for (const ad of Object.getOwnPropertyNames(C.prototype)) { if (ad === "constructor") continue; const asil = C.prototype[ad]; C.prototype[ad] = async function (...a) { return eskiYolKapali(this.env) ? KAPALI : asil.apply(this, a); }; } return C; };
 export class VenomKapisi extends WorkerEntrypoint {
   async dugme(data, rid, kisi) { return venomDugme(this.env, data, rid, kisi || null); }
   async mesaj(metin, kisi) { return venomMesaj(this.env, metin, kisi || null); }
@@ -21,3 +26,4 @@ export class VenomKapisi extends WorkerEntrypoint {
   async fotoTani(b64, ipucu) { return venomFotoTani(this.env, b64, ipucu); } // 9 Kasım: Patron maliyeti onaylayınca
   async saglik() { return botSagligi(this.env, async () => { const k = await this.env.KAYIT.get("kanal", "json"); if (!k || !k.id) return { sorun: "kanal kaydı yok" }; const h = (await sonHata(this.env, "kemal:sonHata")) || (await sonHata(this.env, "kemal:pelinTeslimHata")); if (h) return { sorun: h }; const a = await akisDenemesi(this.env).catch((e) => ({ ok: false, sorun: `akış denemesi: ${String(e && e.message).slice(0, 80)}` })); return a.ok ? { bilgi: `kanal bağlı · ${a.bilgi}` } : { sorun: a.sorun }; }); } // 6 Kasım: 09:30 testi
 }
+eskiKapi(VenomKapisi);
