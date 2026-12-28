@@ -11,8 +11,10 @@
 #  • Kitap ortak kayıtta güncel değilse Pelin işe başlamaz: önce `python3 araclar/kitap-yukle.py`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-npm test 2>&1 | grep -E "^# (pass|fail)"
-npm test >/dev/null 2>&1 || { echo "TESTLER GEÇMEDİ, yüklenmedi"; exit 1; }
+# Testler TEK kez çalışır; biri düşerse adı ve çıktısı yazılır, yükleme yapılmaz (ders 97).
+TEST_CIKTI=$(mktemp)
+if ! npm test >"$TEST_CIKTI" 2>&1; then grep -E "^# (pass|fail)" "$TEST_CIKTI"; grep -A 30 "^not ok" "$TEST_CIKTI" | cut -c1-240 | head -90; echo "TESTLER GEÇMEDİ, yüklenmedi (tam çıktı: $TEST_CIKTI)"; exit 1; fi
+grep -E "^# (pass|fail)" "$TEST_CIKTI"; rm -f "$TEST_CIKTI"
 npm run build:pelin-yeni >/dev/null
 # Paket testi: paket yükleniyor mu, eski depo sınıfı ve tur dışa açık mı, dış istek kapalı mı, yeni düzen bağlı değilken iş yapıyor mu
 GECICI=$(mktemp -d)

@@ -15,7 +15,7 @@
 //  • Telegram'ı kendisi yoklar (getUpdates); dışarıya açık adresi yoktur. Hedef SADECE tanınan Patron hesaplarıdır (en fazla 2).
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır (ortak depoda durur).
 import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR, CALISAN_BOTLAR } from "./yeni-duzen.js";
-import { KARARLAR, ASKI_REHBERI } from "./pelin-yeni.js";
+import { KARARLAR, ASKI_REHBERI, KAYNAK_ACILARI, KAYNAK_EN_AZ_KENAR, KAYNAK_EN_COK_BAYT, kaynakYazisi, kaynakEkle, kaynakDurumu, kaynakTamam, kaynakOzeti } from "./pelin-yeni.js";
 import { kitapKesin, derslerOku } from "./kitap.js";
 import { kanalLint, dugmeDenetimi, kanalDugmeleri, albumNotu, modelYazisi, yaziOzeti, paylasimZamani, bugunNormal, geceModu, paylasimKilidi, istGun, istSaat, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
 import { butceDurumu, bakiyeHatasi, bakiyeKaydi } from "./butce.js";
@@ -27,7 +27,7 @@ import { harcamaEkle, maliyetUsd, UYARI_ORANI } from "./harcama.js";
 export const BOT_KULLANICI = "VolonteRoseVenomBot";
 export const MODEL = "claude-opus-5-5"; // Patron: "eski beyni, hafızası ve Opus 5.5 modeliyle"
 const KANAL_KULLANICI = `@${KANAL_ADRESI.split("/")[1]}`;
-const TG_OKUMA = new Set(["getMe", "getUpdates", "getChatMemberCount"]);
+const TG_OKUMA = new Set(["getMe", "getUpdates", "getChatMemberCount", "getFile"]); // getFile: sadece Pelin'in kaynağı olan askı fotoğrafını indirmek için
 // Silme / yazı düzenleme / webhook çağrısı YOK. editMessageReplyMarkup sadece kendi onay kartının düğmesini "onaylandı / eski kart" yapmak
 // içindir; fotoğraf ve video sadece onay kartında gider (tgDosya). Hedef her zaman tanınan hesaplardır.
 const TG_YAZMA = new Set(["sendMessage", "sendChatAction", "answerCallbackQuery", "editMessageReplyMarkup"]);
@@ -169,6 +169,22 @@ export async function tgDosya(c, metod, chat, alanlar, dosyalar = []) {
     return await r.json().catch(() => ({ ok: false, description: `HTTP ${r.status}` }));
   } catch (e) { return { ok: false, description: String((e && e.message) || e).split(anahtar).join("***").slice(0, 120) }; }
 }
+// Askı fotoğrafını Telegram'dan indirir (Pelin'in kaynağı). Yol sadece getFile'ın verdiği yoldur; anahtar hata yazısına girmez.
+async function tgIndir(c, dosyaKimligi) {
+  const f = await tg(c, "getFile", { file_id: dosyaKimligi });
+  const yol = f.ok && f.result ? String(f.result.file_path || "") : "";
+  if (!yol) return { ok: false, neden: f.description || "dosya yolu yok" };
+  if (!/^[\w./-]{1,200}$/.test(yol) || yol.includes("..")) return { ok: false, neden: "dosya yolu beklenmedik" };
+  if (Number(f.result.file_size) > KAYNAK_EN_COK_BAYT) return { ok: false, neden: "dosya çok büyük" };
+  const anahtar = String(c.env.BOT_TOKEN || "").trim();
+  try {
+    const r = await fetch(`https://api.telegram.org/file/bot${anahtar}/${yol}`);
+    if (!r.ok) return { ok: false, neden: `HTTP ${r.status}` };
+    const bayt = await r.arrayBuffer();
+    if (!bayt.byteLength || bayt.byteLength > KAYNAK_EN_COK_BAYT) return { ok: false, neden: "dosya boş ya da çok büyük" };
+    return { ok: true, bayt };
+  } catch (e) { return { ok: false, neden: String((e && e.message) || e).split(anahtar).join("***").slice(0, 120) }; }
+}
 async function yazUzun(c, chat, text) {
   const parcalar = [];
   let kalan = String(text || "").trim();
@@ -283,7 +299,7 @@ YENİ DÜZEN (28 Aralık 2026): çalışan botlar sen, Kemal (kanal), Selin (sit
 export const ARACLAR = [
   { name: "defter_oku", description: "Tek defteri okur: botların yaptığı işler (ne yaptı, neden, hangi kural). Bir işin yapılıp yapılmadığını, ne zaman ve neden yapıldığını buradan oku.", input_schema: { type: "object", properties: { saat: { type: "integer", description: "Kaç saat geriye bakılsın (varsayılan 24, en fazla 168)" }, bot: { type: "string", enum: ["venom", "kemal", "selin", "pelin", "nora"], description: "Sadece bu botun satırları" } } } },
   { name: "kemal_durum", description: "Kemal'in şu anki durumu: çalışıyor mu, fotoğraf grubu bağlı mı, hazır modeller ve hangileri kanala çıktı, kanal açık mı, bugün ve dün kaç paylaşım oldu, hata var mı.", input_schema: { type: "object", properties: {} } },
-  { name: "pelin_durum", description: "Pelin'in (ve Nora'nın) şu anki durumu: çalışıyor mu, fal.ai ve Higgsfield bağlantısı, bakiye okunabiliyor mu, onaylı manken yüzleri hazır mı, üretim açık mı; Patron'un onayladığı kararlar ve mağazaya gönderilecek askı fotoğrafı rehberi.", input_schema: { type: "object", properties: {} } },
+  { name: "pelin_durum", description: "Pelin'in (ve Nora'nın) şu anki durumu: çalışıyor mu, fal.ai ve Higgsfield bağlantısı, bakiye okunabiliyor mu, onaylı manken yüzleri hazır mı, üretim açık mı; hangi modelin askı fotoğrafı geldi (ön / arka / detay); Patron'un onayladığı kararlar ve mağazaya gönderilecek askı fotoğrafı rehberi.", input_schema: { type: "object", properties: {} } },
   { name: "sorunlar", description: "Botların bildirdiği açık sorunlar ve senin onlar için verdiğin kararlar.", input_schema: { type: "object", properties: {} } },
   { name: "harcama", description: "Yapay zekâ harcaması: bot bot bugün ve bu ay, aylık sınırlar, günlük toplam tavan.", input_schema: { type: "object", properties: {} } },
   { name: "kanal_abone", description: "Yeni kanalın (t.me/volonte_official) şu anki abone sayısı.", input_schema: { type: "object", properties: {} } },
@@ -349,11 +365,13 @@ async function kemalDurumYazisi(c) {
 // Pelin'in kendi botu yoktur: durumunu ortak kayda yazar, Venom buradan okur (Patron, 29 Aralık gece — kural 103).
 async function pelinDurumYazisi(c) {
   const an = c.an(), n = await kvOku(c.env, "yp:nabiz", null), b = await kvOku(c.env, "yp:baglanti", null), m = (b && b.manken) || {};
+  const aski = kaynakOzeti((await yvOku(c.env, "yp:isler", {})) || {});
   const yuz = (x, ad) => `${ad}: ${x && x.hazir ? "hazır" : `HAZIR DEĞİL${x && x.neden ? ` (${x.neden})` : ""}`}`;
   return [
     n ? `Pelin: ${n.durum}${n.neden ? ` — ${n.neden}` : ""} (son nabız ${Math.max(0, Math.round((an - n.zaman) / 60))} dk önce${an - n.zaman > 1200 ? " — NABIZ ESKİ, çalışmıyor olabilir" : ""}) · kitap ${n.kitap || "?"} · kendi botu yok, kartlarını Venom götürür` : "Pelin: nabız kaydı yok (çalışmıyor olabilir)",
     b ? `Bağlantı (${tarihSaat(b.zaman)}; sadece okundu, 0 $): fal.ai ${b.fal.durum}${b.fal.bakiye && b.fal.bakiye.okundu ? `, bakiye ${para(b.fal.bakiye.deger)}` : ", bakiyesi buradan okunamıyor (panelden bakılır)"} · Higgsfield ${b.higgsfield.durum}, bakiyesi buradan okunamıyor (panelden bakılır)` : "Bağlantı: henüz kontrol edilmedi",
     b ? `Onaylı manken yüzleri — ${yuz(m.buyuk, "büyük beden")} · ${yuz(m.kucuk, "küçük seri")}` : "",
+    aski.length ? `Askı fotoğrafı gelen modeller (bana özelden, yazısında kod + açı ile gönderilir; yapay zekâsız alırım): ${aski.join(", ")}` : "Askı fotoğrafı gelen model yok (bana özelden, yazısında kod + açı ile gönderilir: \"5079 ön\").",
     "Üretim: Patron'un onayı olmadan yok (kural 103); hata olursa kendiliğinden tekrar denenmez (kural 67).",
     `Patron'un onayladığı kararlar:\n${KARARLAR.map((x) => `- ${x}`).join("\n")}`,
     `Mağazaya gönderilecek rehber:\n${ASKI_REHBERI}`,
@@ -688,6 +706,48 @@ async function kartKarari(c, q, karar, kod, ozet) {
 }
 
 // =====================================================================================================================
+// PELİN'İN KAYNAĞI: askı fotoğrafı (Patron, 29 Aralık gece — kural 103)
+// =====================================================================================================================
+// Tanınan hesap Venom'a ÖZELDEN fotoğraf atar; yazısında kod + açı vardır ("5079 ön"). Venom fotoğrafı indirir, ortak kayda bırakır
+// (Pelin'in Telegram'ı yoktur) ve "alındı" der. Yapay zekâ YOK (0 $). Kodsuz fotoğrafla iş yapılmaz; kod ve açı tahmin edilmez.
+// Dönüş: true = fotoğraf burada sonuçlandı (alındı ya da gönderene nedeni yazıldı); false = askı fotoğrafı değil, mesaj eski yoluna gider.
+const ASKI_ORNEK = "Her fotoğrafı ayrı gönderin; yazısına kod ve açı yazın. Örnek: 5079 ön";
+const fotoMu = (bayt) => { const b = new Uint8Array(bayt.slice(0, 4)); return (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) || (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47); };
+async function askiFotosu(c, m, metin) {
+  const env = c.env, an = c.an(), chat = m.chat.id, belge = !m.photo && m.document && /^image\//i.test(String(m.document.mime_type || ""));
+  if (!(Array.isArray(m.photo) && m.photo.length) && !belge) return false;
+  const cevap = async (yazi) => { await yaz(c, chat, yazi); return true; };
+  const y = kaynakYazisi(metin);
+  if (!y.ok && y.neden === "baska") return false; // yazısı soru / başka söz: askı fotoğrafı sayılmaz
+  if (!y.ok && y.neden === "kod" && !metin && m.media_group_id) { // albümün yazısız fotoğrafları: albüm başına BİR uyarı
+    if (c.d.askiAlbum === String(m.media_group_id)) return true;
+    c.d.askiAlbum = String(m.media_group_id); c.degisti = true;
+    return cevap(`Albümdeki yazısız fotoğrafları alamadım: kod ve açı yok. ${ASKI_ORNEK}`);
+  }
+  if (!y.ok) {
+    const neden = y.neden === "kod" ? "Bu fotoğrafı alamadım: yazısında model kodu yok. Kodsuz fotoğrafla iş yapılmaz." : y.neden === "cok_kod" ? "Bu fotoğrafı alamadım: yazısında birden fazla kod var. Her fotoğraf tek modele aittir."
+      : y.neden === "aci" ? `${y.kod}: bu fotoğrafı alamadım, açı yazılmamış (ön, arka ya da detay).` : `${y.kod}: bu fotoğrafı alamadım, yazısında birden fazla açı var. Her fotoğrafta tek açı olur (ön, arka ya da detay).`;
+    return cevap(`${neden}\n${ASKI_ORNEK}`);
+  }
+  const ad = KAYNAK_ACILARI[y.aci];
+  if (belge) return cevap(`${y.kod} · ${ad}: alamadım — fotoğraf dosya olarak gönderilmiş. Fotoğraf olarak (sıkıştırılmış) yeniden gönderin.`);
+  if (await durdurulduMu(env, "pelin")) return cevap(`${y.kod} · ${ad}: alınmadı — Pelin durduruldu.`);
+  const kapi = await isKapisi(env, "pelin", "pelin_uretimi", { kod: y.kod, simdi: an }); // OKUMADAN İŞ YOK: Pelin kitapta kapalıysa fotoğraf alınmaz
+  if (!kapi.izin) return cevap(`${y.kod} · ${ad}: alınmadı — ${kapi.neden}.`);
+  const p = m.photo.reduce((a, b) => ((b.width || 0) * (b.height || 0) >= (a.width || 0) * (a.height || 0) ? b : a));
+  if (Math.max(p.width || 0, p.height || 0) < KAYNAK_EN_AZ_KENAR) return cevap(`${y.kod} · ${ad}: alınmadı — fotoğraf küçük (${p.width || 0}×${p.height || 0}). Net ve boydan çekip yeniden gönderin; ekran görüntüsü ve videodan alınmış görüntü olmaz.`);
+  const d = await tgIndir(c, p.file_id);
+  if (!d.ok || !fotoMu(d.bayt)) { c.hata = `askı fotoğrafı indirilemedi: ${d.ok ? "dosya fotoğraf değil" : d.neden}`; return cevap(`${y.kod} · ${ad}: fotoğrafı indiremedim. Bir kez daha gönderin.`); }
+  await env.KAYIT.put(`yp:kaynak:${y.kod}:${y.aci}`, d.bayt);
+  const s = kaynakEkle((await yvOku(env, "yp:isler", {})) || {}, { kod: y.kod, aci: y.aci, zaman: an, boyut: d.bayt.byteLength, en: p.width || 0, boy: p.height || 0 });
+  await yvYaz(env, "yp:isler", s.isler);
+  await env.KAYIT.put("yp:isler", JSON.stringify(s.isler)).catch(() => null); // kopya: Pelin ve Claude Code buradan okur
+  await defterKural(env, "venom", `${y.kod} askı fotoğrafı alındı (${ad}${s.yenilendi ? ", öncekinin yerine" : ""}) — Pelin'in kaydına bırakıldı (${kaynakDurumu(s.kaynak)})`, { kod: y.kod, neden: "kaynak: kod + açı yazılı askı fotoğrafı", kapi });
+  await yaz(c, chat, `${y.kod} · ${ad} askı fotoğrafı alındı${s.yenilendi ? " (öncekinin yerine geçti)" : ""}.\n${kaynakTamam(s.kaynak) ? "Üç fotoğraf tamam (ön, arka, detay): Pelin'in kaydında." : `Durum: ${kaynakDurumu(s.kaynak)}`}`);
+  return true;
+}
+
+// =====================================================================================================================
 // Gelen güncellemeler
 // =====================================================================================================================
 async function guncelleme(c, u) {
@@ -710,7 +770,8 @@ async function guncelleme(c, u) {
   if (!patronMu(c, m.from.id)) { await eslesmeDene(c, m); return; } // tanımadığı kişiye cevap YOK
   const metin = String(m.text || m.caption || "").trim();
   if (/^\/start(\s|$)/i.test(metin)) return void (await yaz(c, m.chat.id, "Seni tanıyorum Patron. Bana buradan yazabilirsin."));
-  if (!metin) return void (await yaz(c, m.chat.id, "Şu an sadece yazı okuyabiliyorum (ses, fotoğraf ve dosya değil). Yazıyla gönder."));
+  if (await askiFotosu(c, m, metin)) return; // Pelin'in kaynağı: kod + açı yazılı askı fotoğrafı (yapay zekâsız)
+  if (!metin) return void (await yaz(c, m.chat.id, "Şu an sadece yazı okuyabiliyorum (ses ve dosya değil). Yazıyla gönder."));
   (c.d.bekleyen = c.d.bekleyen || []).push({ chat: m.chat.id, mesaj: m.message_id, metin: metin.slice(0, 3000), zaman: m.date || c.an() });
   c.d.bekleyen = c.d.bekleyen.slice(-20); c.degisti = true;
 }

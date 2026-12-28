@@ -70,7 +70,7 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
   let kNo = 0;
   const siteDepo = new Map(); // Selin'in site deposu (site: true ise Kemal'in turuna bağlanır)
   if (site) kemalEnv.SITE = { async get(k, tur) { const v = siteDepo.get(k); return v == null ? null : tur === "json" ? JSON.parse(v) : v; }, async put(k, v) { siteDepo.set(k, v); } };
-  const gelen = [], g = [], cagri = [], kGelen = [], kG = [], claude = [], cevaplar = [];
+  const gelen = [], g = [], cagri = [], kGelen = [], kG = [], claude = [], cevaplar = [], indirilen = [], dosya = { hata: false, bayt: null };
   let mesajNo = 9000, uid = 100, mid = 10;
   globalThis.fetch = async (url, istek = {}) => {
     const u = String(url);
@@ -89,6 +89,11 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
       return Response.json({ id: "m", type: "message", role: "assistant", model: govde.model, stop_reason: c.arac ? "tool_use" : "end_turn", content, usage: c.usage || { input_tokens: 1000, output_tokens: 100 } });
     }
     if (u.startsWith(`https://api.telegram.org/file/bot${kAnahtar}/`)) return new Response(new Uint8Array([255, 216, 255, 9, 9]).buffer); // Kemal fotoğrafı indirir
+    if (u.startsWith(`https://api.telegram.org/file/bot${vAnahtar}/`)) { // Venom askı fotoğrafını indirir (Pelin'in kaynağı)
+      indirilen.push(u.slice(`https://api.telegram.org/file/bot${vAnahtar}/`.length));
+      if (dosya.hata) return new Response("yok", { status: 404 });
+      return new Response(new Uint8Array(dosya.bayt || [255, 216, 255, 224, 1, 2, 3]).buffer);
+    }
     const m = /^https:\/\/api\.telegram\.org\/bot([^/]+)\/(\w+)$/.exec(u);
     if (!m) throw new Error(`beklenmeyen adres: ${u.slice(0, 50)}`);
     const [, anahtar, metod] = m;
@@ -102,6 +107,7 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
       if (metod === "getMe") return Response.json({ ok: true, result: { id: VBOT, is_bot: true, username: vBot } });
       if (metod === "getUpdates") return Response.json({ ok: true, result: gelen.filter((x) => x.update_id >= (govde.offset || 0)).slice(0, govde.limit || 100) });
       if (metod === "getChatMemberCount") return govde.chat_id === "@volonte_official" && abone != null ? Response.json({ ok: true, result: abone }) : Response.json({ ok: false, description: "Bad Request: chat not found" });
+      if (metod === "getFile") return Response.json({ ok: true, result: { file_id: govde.file_id, file_size: 7, file_path: `photos/${govde.file_id}.jpg` } });
       g.push({ metod, ...govde });
       if (vHata && vHata(metod, govde)) return Response.json({ ok: false, description: "Bad Request: deneme hatası" });
       // gönderilen fotoğraf / videoya Telegram kendi dosya kimliğini verir (Venom yeniden yüklemesin diye saklar)
@@ -122,6 +128,9 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
     throw new Error("bilinmeyen bot anahtarı");
   };
   const ozel = (kim, text, ek = {}) => gelen.push({ update_id: ++uid, message: { message_id: ++mid, date: ek.date || saat.t - 5, chat: { id: kim.id, type: "private" }, from: kim, ...(text == null ? {} : { text }), ...(ek.ses ? { voice: { file_id: "S1" } } : {}) } });
+  // özelden fotoğraf (askı fotoğrafı): Telegram aynı fotoğrafın küçük ve büyük halini birlikte verir
+  const ozelFoto = (kim, caption, { en = 960, boy = 1280, album = null, belge = false } = {}) => gelen.push({ update_id: ++uid, message: { message_id: ++mid, date: saat.t - 5, chat: { id: kim.id, type: "private" }, from: kim, ...(album ? { media_group_id: album } : {}), ...(caption ? { caption } : {}),
+    ...(belge ? { document: { file_id: `D${mid}`, mime_type: "image/jpeg", file_size: 900000 } } : { photo: [{ file_id: `k${mid}`, width: 90, height: 120 }, { file_id: `A${mid}`, width: en, height: boy, file_size: 200000 }] }) } });
   const dugme = (kim, data, mesaj = 1) => gelen.push({ update_id: ++uid, callback_query: { id: `cq${uid}`, from: kim, data, message: { message_id: mesaj, chat: { id: kim.id, type: "private" } } } });
   const grup = (kim, text) => gelen.push({ update_id: ++uid, message: { message_id: ++mid, date: saat.t - 5, chat: { id: GRUP, type: "supergroup", title: "VOLONTE Yeni Modeller" }, from: kim, text } });
   const tur = (simdi = T0) => { saat.t = simdi; return yeniVenomZamanli(env, simdi); };
@@ -148,7 +157,7 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
   };
   const kanalDuzelt = (mesaj, caption) => kGelen.push({ update_id: ++uid, edited_channel_post: { message_id: mesaj, date: saat.t, edit_date: saat.t, chat: { id: KANAL, type: "channel", title: "VOLONTE ROSE" }, caption, photo: [{ file_id: "k" }] } });
   const siteListe = () => (siteDepo.get("liste") ? JSON.parse(siteDepo.get("liste")) : null);
-  return { env, kemalEnv, depo, siteDepo, siteListe, kanalDuzelt, kv: kvOku, gelen, g, cagri, kG, claude, cevaplar, kCevaplar, kClaude, saat, ozel, dugme, grup, tur, kemalTur, kemalOzel, kemalUyelik, kemalFoto, kemalAlbum, defter, kur, modelKoy };
+  return { env, kemalEnv, depo, siteDepo, siteListe, kanalDuzelt, kv: kvOku, gelen, g, cagri, kG, claude, cevaplar, kCevaplar, kClaude, saat, ozel, ozelFoto, indirilen, dosya, dugme, grup, tur, kemalTur, kemalOzel, kemalUyelik, kemalFoto, kemalAlbum, defter, kur, modelKoy };
 }
 const gidenler = (g, chat) => g.filter((x) => x.metod === "sendMessage" && x.chat_id === chat);
 // Testin kapıyı ELLE yokladığı yerlerde kapının yazdığı "durduruldu" bildirimi kuyruktan alınır (gerçek akışta Kemal onaysız kapıya gelmez)
@@ -287,6 +296,93 @@ test("PELİN (Patron, 29 Aralık gece — kural 103): kendi botu yok; durumunu V
   assert.match(d, /Üretim: Patron'un onayı olmadan yok \(kural 103\)/); assert.match(d, /- Etek ucu yerden 2-3 cm yukarıdadır/); assert.match(d, /ASKI FOTOĞRAFI REHBERİ/);
   assert.match(sonuc(n + 2), /pelin: Bağlantı kontrolü \(sadece okundu, 0 \$\)/);
   assert.ok(!/black\s*rose/i.test(d), "Pelin'in durum yazısında başka marka yok");
+});
+
+test("PELİN'İN KAYNAĞI (Patron, 29 Aralık gece — kural 103): askı fotoğrafı Venom'a özelden, yazısında kod + açı ile gelir; yapay zekâsız alınır ve Pelin'in kaydına bırakılır; kodsuz / açısız / küçük / dosya / albüm / yabancı alınmaz", async () => {
+  const o = ortam();
+  await o.kur();
+  const son = () => gidenler(o.g, PATRON.id).at(-1).text;
+  const isler = () => yvOku(o.env, "yp:isler", {});
+  // 1) kod + açı: indirilir, ortak kayda bırakılır, "alındı" denir — yapay zekâ YOK
+  o.ozelFoto(PATRON, "5079 ön");
+  await o.tur(T0 + 60);
+  assert.equal(o.claude.length, 0, "askı fotoğrafı beyne gitmez (0 $)");
+  assert.equal(o.indirilen.length, 1); assert.match(o.indirilen[0], /^photos\/A\d+\.jpg$/, "fotoğrafın büyük hali indirilir");
+  assert.equal(son(), "5079 · ön askı fotoğrafı alındı.\nDurum: ön ✓ · arka — bekleniyor · detay — bekleniyor");
+  assert.ok((await o.env.KAYIT.get("yp:kaynak:5079:on", "arrayBuffer")) instanceof ArrayBuffer, "fotoğrafın kendisi ortak kayıtta");
+  assert.deepEqual((await isler())["5079"].kaynak.on, { zaman: T0 + 60, boyut: 7, en: 960, boy: 1280 });
+  assert.deepEqual(o.kv("yp:isler"), await isler(), "kopya (Pelin ve Claude Code buradan okur) aynı");
+  assert.ok((await o.defter()).some((x) => /^5079 askı fotoğrafı alındı \(ön\) — Pelin'in kaydına bırakıldı \(ön ✓ · arka — bekleniyor · detay — bekleniyor\) — neden: kaynak: kod \+ açı yazılı askı fotoğrafı — kural 67, 69, 70, 74, 103/.test(x)));
+  // 2) öbür iki açı (yazı biçimi serbest): üçü tamam
+  o.ozelFoto(PATRON, "5079 ARKA"); o.ozelFoto(PATRON, "Model 5079 - yakın detay");
+  await o.tur(T0 + 120);
+  assert.equal(son(), "5079 · detay askı fotoğrafı alındı.\nÜç fotoğraf tamam (ön, arka, detay): Pelin'in kaydında.");
+  assert.deepEqual(Object.keys((await isler())["5079"].kaynak).sort(), ["arka", "detay", "on"]);
+  // 3) aynı açı yeniden gelirse eskisinin yerine geçer
+  o.dosya.bayt = [255, 216, 255, 224, 9, 9, 9, 9, 9];
+  o.ozelFoto(PATRON, "5079 ön");
+  await o.tur(T0 + 180);
+  assert.match(son(), /^5079 · ön askı fotoğrafı alındı \(öncekinin yerine geçti\)\.\nÜç fotoğraf tamam/);
+  assert.equal((await isler())["5079"].kaynak.on.boyut, 9); assert.equal((await o.env.KAYIT.get("yp:kaynak:5079:on", "arrayBuffer")).byteLength, 9);
+  o.dosya.bayt = null;
+  // 4) alınmayanlar: her birinde nedeni yazılır; hiçbiri indirilmez, kayda girmez, beyne gitmez
+  const n = o.indirilen.length;
+  for (const [yazi, ek, beklenen] of [
+    [null, {}, /^Bu fotoğrafı alamadım: yazısında model kodu yok\. Kodsuz fotoğrafla iş yapılmaz\.\nHer fotoğrafı ayrı gönderin; yazısına kod ve açı yazın\. Örnek: 5079 ön$/],
+    ["ön", {}, /yazısında model kodu yok/],
+    ["5080", {}, /^5080: bu fotoğrafı alamadım, açı yazılmamış \(ön, arka ya da detay\)\./],
+    ["5080 ön arka", {}, /^5080: bu fotoğrafı alamadım, yazısında birden fazla açı var/],
+    ["5080 5081 ön", {}, /birden fazla kod var/],
+    ["5080 ön", { en: 600, boy: 800 }, /^5080 · ön: alınmadı — fotoğraf küçük \(600×800\)/],
+    ["5080 ön", { belge: true }, /^5080 · ön: alamadım — fotoğraf dosya olarak gönderilmiş/],
+  ]) {
+    o.ozelFoto(PATRON, yazi, ek);
+    await o.tur(T0 + 240);
+    assert.match(son(), beklenen, String(yazi));
+  }
+  assert.equal(o.indirilen.length, n); assert.equal((await isler())["5080"], undefined); assert.equal(o.claude.length, 0);
+  // 5) albüm: yazılı ilk fotoğraf alınır; yazısız kalanlar için albüm başına BİR uyarı
+  const once = gidenler(o.g, PATRON.id).length;
+  o.ozelFoto(PATRON, "5081 ön", { album: "alb1" }); o.ozelFoto(PATRON, null, { album: "alb1" }); o.ozelFoto(PATRON, null, { album: "alb1" });
+  await o.tur(T0 + 300);
+  const yeni = gidenler(o.g, PATRON.id).slice(once).map((x) => x.text);
+  assert.equal(yeni.length, 2); assert.match(yeni[0], /^5081 · ön askı fotoğrafı alındı/); assert.match(yeni[1], /^Albümdeki yazısız fotoğrafları alamadım: kod ve açı yok\./);
+  // 6) indirilemezse uydurmaz: kayda girmez, gönderene söyler
+  o.dosya.hata = true;
+  o.ozelFoto(PATRON, "5082 ön");
+  await o.tur(T0 + 360);
+  assert.equal(son(), "5082 · ön: fotoğrafı indiremedim. Bir kez daha gönderin."); assert.equal((await isler())["5082"], undefined);
+  o.dosya.hata = false;
+  // 7) yazısı soru olan fotoğraf askı fotoğrafı sayılmaz: eskisi gibi yazısı beyne gider
+  o.cevaplar.push({ text: "Bakıyorum Patron." });
+  o.ozelFoto(PATRON, "5079 kanala çıktı mı?");
+  await o.tur(T0 + 420);
+  assert.equal(o.claude.length, 1); assert.equal(o.claude[0].govde.messages.at(-1).content, "5079 kanala çıktı mı?"); assert.equal(son(), "Bakıyorum Patron.");
+  // 8) tanınmayan hesabın fotoğrafı: cevap yok, indirme yok
+  const g0 = o.g.length, i0 = o.indirilen.length;
+  o.ozelFoto(YABANCI, "5079 ön");
+  await o.tur(T0 + 480);
+  assert.equal(o.g.length, g0); assert.equal(o.indirilen.length, i0);
+  // 9) Venom'un beyni durumu kayıttan okur
+  o.cevaplar.push({ arac: "pelin_durum" }, { text: "5079 tamam." });
+  o.ozel(PATRON, "5079 askı fotoğrafları geldi mi?");
+  await o.tur(T0 + 540);
+  assert.match(o.claude.at(-1).govde.messages.at(-1).content[0].content, /Askı fotoğrafı gelen modeller \(bana özelden, yazısında kod \+ açı ile gönderilir; yapay zekâsız alırım\): 5081 \(ön ✓ · arka — bekleniyor · detay — bekleniyor\), 5079 \(ön ✓ · arka ✓ · detay ✓\)/);
+});
+
+test("PELİN'İN KAYNAĞI: Pelin durdurulmuşsa ya da kitapta kapalıysa askı fotoğrafı alınmaz (OKUMADAN İŞ YOK)", async () => {
+  const o = ortam({ kv: { "venom:dur": { pelin: true } } });
+  await o.kur();
+  o.ozelFoto(PATRON, "5079 ön");
+  await o.tur(T0 + 60);
+  assert.equal(gidenler(o.g, PATRON.id).at(-1).text, "5079 · ön: alınmadı — Pelin durduruldu."); assert.equal(o.indirilen.length, 0);
+  const kapali = kitap.replace("- pelin_uretimi | pelin | AÇIK |", "- pelin_uretimi | pelin | KAPALI |");
+  assert.notEqual(kapali, kitap);
+  const o2 = ortam({ kv: { "kitap:metin": kapali, "kitap:surum": { surum: kitapSurumu(kapali), kural: kuralSayisi(kapali) } } });
+  await o2.kur();
+  o2.ozelFoto(PATRON, "5079 ön");
+  await o2.tur(T0 + 60);
+  assert.match(gidenler(o2.g, PATRON.id).at(-1).text, /^5079 · ön: alınmadı — kapalı iş \(kural 67, 69, 70, 74, 103\)\.$/); assert.equal(o2.indirilen.length, 0);
 });
 
 test("YENİ VENOM (beyin): kayıtlar araçtan okunur; not kaydedilir; yeni talimat kitaba YAZILMAZ, kural önerisi olarak bekler (kural 105)", async () => {

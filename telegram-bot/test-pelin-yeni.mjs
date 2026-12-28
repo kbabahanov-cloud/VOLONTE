@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { kitapSurumu, kuralSayisi, kitapBellegiSil } from "./kitap.js";
 import { _durOnbellekSifirla } from "./durdurma.js";
-import { MARKA, KARARLAR, ASKI_REHBERI, HAREKET_KURALI, BOY_YERUSTU, GORSEL, VIDEO, DENEME_TAVAN, KONTROL_ARA, maliyetHesabi, maliyetKarti, uretimIzni, baglantiKontrol, mankenDurumu, pelinZamanli, baglantiOzeti } from "./pelin-yeni.js";
+import { MARKA, KARARLAR, ASKI_REHBERI, HAREKET_KURALI, BOY_YERUSTU, GORSEL, VIDEO, DENEME_TAVAN, KONTROL_ARA, maliyetHesabi, maliyetKarti, uretimIzni, baglantiKontrol, mankenDurumu, pelinZamanli, baglantiOzeti, KAYNAK_ACILARI, ISLER_EN_COK, kaynakYazisi, kaynakEkle, kaynakTamam, kaynakDurumu, kaynakOzeti } from "./pelin-yeni.js";
 import giris, { PelinDO } from "./pelin-yeni-giris.js";
 
 const kitap = readFileSync(new URL("../KURALLAR-PATRON.md", import.meta.url), "utf8");
@@ -95,7 +95,7 @@ test("ZAMANLI TUR: kitabı okur, bağlantıyı 6 saatte bir kontrol eder, nabız
   const o = ortam({ kv: { "venom:pelinSecim": { yuzler: { buyuk: { ad: "onaylı büyük beden yüzü", url: "https://eski.adres/medya/aaaa1111bbbb2222cccc3333dddd4444" }, kucuk: { ad: "küçük seri yüzü", anahtar: "eeee5555ffff6666aaaa7777bbbb8888" } } }, "pelinmedya:aaaa1111bbbb2222cccc3333dddd4444": "\"görsel\"" } });
   const n = await pelinZamanli(o.env, T0, { getir: o.getir, eskiBeyin: async () => ({ kayit: 3, gruplar: { "pelin:is": 2, "pelin:secim": 1 }, degerler: {} }) });
   assert.deepEqual([n.durum, n.kitap, n.marka, n.uretim, n.telegram], ["çalışıyor", kitapSurumu(kitap), "VOLONTE ROSE", "kapalı — Patron'un onayı olmadan üretim yok", "kendi botu yok — Venom üzerinden"]);
-  assert.deepEqual(n.manken, { buyuk: true, kucuk: false });
+  assert.deepEqual(n.manken, { buyuk: true, kucuk: false }); assert.deepEqual(n.kaynak, {}, "askı fotoğrafı gelmediyse liste boş");
   assert.deepEqual(o.kv("yp:nabiz"), n); assert.equal(o.kv("yp:baglanti").zaman, T0); assert.equal(o.kv("yp:eski-beyin").kayit, 3);
   assert.match(o.kv("yp:baglanti").manken.kucuk.neden, /yüz görseli kayıtta yok/);
   assert.deepEqual(o.defter, [`pelin: Bağlantı kontrolü (sadece okundu, 0 $): fal.ai bağlı, bakiye okunamıyor · Higgsfield anahtar reddedildi (HTTP 401), bakiye okunamıyor — neden: Patron: bağlantıları ve bakiyeleri kontrol et, para harcama — kural 103 (kitap ${kitapSurumu(kitap)})`]);
@@ -107,6 +107,9 @@ test("ZAMANLI TUR: kitabı okur, bağlantıyı 6 saatte bir kontrol eder, nabız
   assert.equal(o.cagri.length, ilk * 2); assert.equal(o.kv("yp:istek"), null); assert.equal(o.kv("yp:baglanti").zaman, T0 + 600);
   await pelinZamanli(o.env, T0 + 600 + KONTROL_ARA, { getir: o.getir });
   assert.equal(o.cagri.length, ilk * 3);
+  // Venom'un aldığı askı fotoğrafları nabızda görünür (Claude Code buradan okur)
+  await o.env.KAYIT.put("yp:isler", JSON.stringify({ 5079: { kaynak: { on: { zaman: 1 }, detay: { zaman: 2 } }, guncel: 2 }, 5080: { kaynak: { arka: { zaman: 9 } }, guncel: 9 } }));
+  assert.deepEqual((await pelinZamanli(o.env, T0 + 900 + KONTROL_ARA, { getir: o.getir })).kaynak, { 5080: ["arka"], 5079: ["on", "detay"] });
   assert.ok(o.cagri.every((c) => c.metod === "GET" && !/telegram|queue\.fal\.run|anthropic|openai/.test(c.url)), "okuma dışında çağrı var");
   // yeni düzen bağlı değilse, durdurulduysa ya da kitap okunamıyorsa hiçbir çağrı yok
   const kapali = ortam({ duzen: "" }); assert.equal(await pelinZamanli(kapali.env, T0, { getir: kapali.getir }), null); assert.equal(kapali.cagri.length, 0);
@@ -136,7 +139,7 @@ test("BEYİN ve KAYNAK KOD: Patron'un kararları yerinde; marka sadece VOLONTE R
   const kararlar = KARARLAR.join("\n");
   for (const d of [/Mankenler sabittir/, /dolgun büyük beden manken/, /yavaş ve doğal/, /yerden 2-3 cm yukarıda/, /kesimi, rengi ve deseni asla değişmez/, /askı fotoğrafı/, /gerçek kişilerin yüzü kullanılmaz/, /eski logo, eski adres/, /onayı olmadan hiçbir üretim yapılmaz/]) assert.match(kararlar, d);
   assert.match(HAREKET_KURALI, /^Slow, natural, real-time movement only/); assert.match(BOY_YERUSTU, /2-3 cm above the floor/);
-  for (const d of [/Fon:/, /Işık:/, /boydan/, /ÖN:/, /ARKA:/, /YAKIN DETAY:/, /Kodsuz fotoğrafla iş yapılmaz/, /^📸 VOLONTE ROSE/]) assert.match(ASKI_REHBERI, d);
+  for (const d of [/Fon:/, /Işık:/, /boydan/, /ÖN:/, /ARKA:/, /YAKIN DETAY:/, /Kodsuz fotoğrafla iş yapılmaz/, /^📸 VOLONTE ROSE/, /Venom'a \(@VolonteRoseVenomBot\) özelden/, /TEK TEK/, /"5079 ön", "5079 arka", "5079 detay"/]) assert.match(ASKI_REHBERI, d);
   for (const dosya of ["pelin-yeni.js", "pelin-yeni-giris.js"]) {
     const kod = readFileSync(new URL(`./${dosya}`, import.meta.url), "utf8");
     assert.ok(!/api\.telegram\.org|BOT_TOKEN|queue\.fal\.run|method:\s*"POST"|api\.openai\.com|api\.anthropic\.com/.test(kod), `${dosya}: Telegram / üretim / yapay zekâ çağrısı var`);
@@ -148,6 +151,23 @@ test("BEYİN ve KAYNAK KOD: Patron'un kararları yerinde; marka sadece VOLONTE R
   const o = ortam({ kv: { "venom:pelinSecim": { yuzler: { buyuk: { ad: "büyük", url: "https://x/medya/aaaa1111bbbb2222cccc3333dddd4444" }, kucuk: { ad: "küçük", anahtar: "eeee5555ffff6666aaaa7777bbbb8888" } } }, "pelinmedya:aaaa1111bbbb2222cccc3333dddd4444": "\"g\"" } });
   const m = await mankenDurumu(o.env);
   assert.deepEqual([m.buyuk.hazir, m.kucuk.hazir], [true, false]); assert.deepEqual(await mankenDurumu(ortam().env), { kucuk: { hazir: false, neden: "onaylı yüz kaydı yok" }, buyuk: { hazir: false, neden: "onaylı yüz kaydı yok" } });
+});
+
+test("KAYNAK: kod ve açı fotoğrafın yazısından okunur — tahmin yok; kodsuz iş yok; aynı açı yenilenir; liste en çok 100 model tutar", () => {
+  assert.deepEqual(Object.keys(KAYNAK_ACILARI), ["on", "arka", "detay"], "Patron: ön, arka, yakın detay");
+  for (const [yazi, aci] of [["5079 ön", "on"], ["5079 ÖN", "on"], ["5079 on", "on"], ["ön 5079", "on"], ["5079-ön", "on"], ["5079 önden", "on"], ["5079 Arka", "arka"], ["Model 5079 - arka taraf", "arka"], ["5079 detay", "detay"], ["5079 YAKIN DETAY", "detay"], ["5079/detay", "detay"], ["5079 askı fotoğrafı ön", "on"]]) assert.deepEqual(kaynakYazisi(yazi), { ok: true, kod: "5079", aci }, yazi);
+  for (const [yazi, neden] of [["", "kod"], [null, "kod"], ["ön", "kod"], ["50795079 ön", "kod"], ["5079", "aci"], ["5079 ön arka", "cok_aci"], ["5079 5080 ön", "cok_kod"], ["5079 kanala çıktı mı?", "baska"], ["Bu ne?", "baska"], ["5079 ön tarafı güzel olmuş", "baska"]]) { const r = kaynakYazisi(yazi); assert.deepEqual([r.ok, r.neden], [false, neden], String(yazi)); }
+  let l = {};
+  for (const [aci, zaman] of [["on", 10], ["arka", 20]]) l = kaynakEkle(l, { kod: "5079", aci, zaman, boyut: 5, en: 960, boy: 1280 }).isler;
+  assert.equal(kaynakTamam(l["5079"].kaynak), false); assert.equal(kaynakDurumu(l["5079"].kaynak), "ön ✓ · arka ✓ · detay — bekleniyor");
+  const y = kaynakEkle(l, { kod: "5079", aci: "on", zaman: 30, boyut: 7, en: 960, boy: 1280 });
+  assert.equal(y.yenilendi, true); assert.equal(y.isler["5079"].kaynak.on.zaman, 30); assert.equal(l["5079"].kaynak.on.zaman, 10, "verilen liste değiştirilmez");
+  const t = kaynakEkle(y.isler, { kod: "5079", aci: "detay", zaman: 40 });
+  assert.equal(t.yenilendi, false); assert.equal(kaynakTamam(t.kaynak), true); assert.deepEqual(kaynakOzeti(t.isler), ["5079 (ön ✓ · arka ✓ · detay ✓)"]);
+  assert.throws(() => kaynakEkle({}, { kod: "", aci: "on", zaman: 1 }), /kod ya da açı yok/); assert.throws(() => kaynakEkle({}, { kod: "5079", aci: "yan", zaman: 1 }), /kod ya da açı yok/);
+  let cok = {};
+  for (let i = 0; i < ISLER_EN_COK + 5; i++) cok = kaynakEkle(cok, { kod: String(1000 + i), aci: "on", zaman: i }).isler;
+  assert.equal(Object.keys(cok).length, ISLER_EN_COK); assert.equal(cok["1000"], undefined, "en eski listeden düşer"); assert.ok(cok[String(1000 + ISLER_EN_COK + 4)]);
 });
 
 test("ESKİ BEYİN: eski depo sadece okunur (sayım + onaylı seçimler); yazma / silme yolu yok; dış istek kapalı", async () => {

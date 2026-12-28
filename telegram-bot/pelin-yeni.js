@@ -42,8 +42,46 @@ export const ASKI_REHBERI = [
   "Işık: gündüz ışığı ya da güçlü beyaz ışık; flaş yok, gölge yok, renk olduğu gibi çıksın.",
   "Kıyafet ütülü ve düz asılı; telefon dik, tam karşıdan, kıyafetin ortası hizasından.",
   "Net olsun: bulanık fotoğraf, videodan alınmış görüntü ve ekran görüntüsü kabul edilmez.",
+  "Gönderim: Telegram'da Venom'a (@VolonteRoseVenomBot) özelden, mağaza hesabından; fotoğraflar TEK TEK gönderilir (albüm ya da dosya olarak değil).",
   "Her fotoğrafın yazısına kod ve açı yazılır: \"5079 ön\", \"5079 arka\", \"5079 detay\". Kodsuz fotoğrafla iş yapılmaz.",
+  "Venom her fotoğrafa \"alındı\" diye cevap verir; cevap gelmeyen fotoğraf ulaşmamıştır.",
 ].join("\n");
+
+// ---------- KAYNAK: mağazadan gelen askı fotoğrafları (Patron, 29 Aralık: "ön, arka, yakın detay"; "kodsuz fotoğrafla iş yapmaz") ----------
+// Fotoğrafı Venom alır (Pelin'in Telegram'ı yoktur) ve ortak kayda bırakır: baytlar "yp:kaynak:<kod>:<açı>", liste "yp:isler".
+// Yapay zekâ YOK: kod ve açı fotoğrafın yazısından okunur; yazıda yoksa tahmin edilmez, gönderene sorulur.
+export const KAYNAK_ACILARI = { on: "ön", arka: "arka", detay: "detay" };
+export const KAYNAK_EN_AZ_KENAR = 1000, KAYNAK_EN_COK_BAYT = 10 * 1024 * 1024, ISLER_EN_COK = 100;
+const ACI_DESENI = [["on", /(^|[^a-zçğıöşü])(önden|onden|ön|on)(?![a-zçğıöşü])/], ["arka", /(^|[^a-zçğıöşü])(arkadan|arkası|arka)(?![a-zçğıöşü])/], ["detay", /(^|[^a-zçğıöşü])(yakın detay|yakin detay|detayı|detay|yakından|yakın|yakin)(?![a-zçğıöşü])/]];
+const DOLGU = /(^|[^a-zçğıöşü])(askı|aski|askıda|fotoğrafı|fotoğraf|fotograf|foto|model|modeli|kod|kodu|taraf|tarafı|çekim)(?![a-zçğıöşü])/g;
+// Dönüş: { ok: true, kod, aci } ya da { ok: false, neden: "kod" | "cok_kod" | "aci" | "cok_aci" | "baska", kod? }
+//  "baska": yazı askı fotoğrafı yazısına benzemiyor (içinde başka sözler var) — askı fotoğrafı sayılmaz.
+export function kaynakYazisi(yazi) {
+  const s = String(yazi || "").toLocaleLowerCase("tr").replace(/\s+/g, " ").trim();
+  if (!s) return { ok: false, neden: "kod" };
+  const kodlar = [...new Set(s.match(/(?<![\d.,:])\d{3,6}(?![\d.,:])/g) || [])], acilar = ACI_DESENI.filter(([, d]) => d.test(s)).map(([a]) => a);
+  let kalan = s.replace(/\d+/g, " ");
+  for (const [, d] of ACI_DESENI) kalan = kalan.replace(new RegExp(d.source, "g"), " ");
+  kalan = kalan.replace(DOLGU, " ").replace(/[^a-zçğıöşü]+/g, "");
+  if (kalan) return { ok: false, neden: "baska" };
+  if (!kodlar.length) return { ok: false, neden: "kod" };
+  if (kodlar.length > 1) return { ok: false, neden: "cok_kod" };
+  if (acilar.length !== 1) return { ok: false, kod: kodlar[0], neden: acilar.length ? "cok_aci" : "aci" };
+  return { ok: true, kod: kodlar[0], aci: acilar[0] };
+}
+export const kaynakTamam = (k) => Object.keys(KAYNAK_ACILARI).every((a) => k && k[a]);
+export const kaynakDurumu = (k) => Object.entries(KAYNAK_ACILARI).map(([a, ad]) => `${ad} ${k && k[a] ? "✓" : "— bekleniyor"}`).join(" · ");
+// isler: { <kod>: { kaynak: { <açı>: { zaman, boyut, en, boy } }, guncel } }. Aynı açının yeni fotoğrafı eskisinin yerine geçer.
+// Liste en çok ISLER_EN_COK model tutar (en eski güncellenen listeden düşer; fotoğrafın kendisi SİLİNMEZ).
+export function kaynakEkle(isler, { kod, aci, zaman, boyut = 0, en = 0, boy = 0 }) {
+  if (!/^\d{3,6}$/.test(String(kod || "")) || !KAYNAK_ACILARI[aci]) throw new Error("kaynak: kod ya da açı yok");
+  const l = { ...(isler || {}) }, eski = l[kod] || {}, yenilendi = Boolean(eski.kaynak && eski.kaynak[aci]);
+  l[kod] = { ...eski, kaynak: { ...(eski.kaynak || {}), [aci]: { zaman, boyut, en, boy } }, guncel: zaman };
+  const fazla = Object.keys(l).length - ISLER_EN_COK;
+  if (fazla > 0) for (const k of Object.keys(l).filter((x) => x !== kod).sort((x, y) => (l[x].guncel || 0) - (l[y].guncel || 0)).slice(0, fazla)) delete l[k];
+  return { isler: l, yenilendi, kaynak: l[kod].kaynak };
+}
+export const kaynakOzeti = (isler, n = 20) => Object.keys(isler || {}).sort((a, b) => ((isler[b].guncel || 0) - (isler[a].guncel || 0)) || a.localeCompare(b)).slice(0, n).map((k) => `${k} (${kaynakDurumu(isler[k].kaynak)})`);
 
 // ---------- ARAÇLAR ve FİYATLAR (fal.ai; 29 Aralık 2026 gecesi fal.ai'den canlı okunan fiyatlar — bağlantı kontrolü yeni fiyat okursa o geçerlidir) ----------
 export const GORSEL = { ad: "Nano Banana Pro", uc: "fal-ai/nano-banana-pro/edit", birim: 0.15 };
@@ -204,10 +242,11 @@ export async function pelinZamanli(env, simdi = Math.floor(Date.now() / 1000), {
     await defterKural(env, "pelin", `Bağlantı kontrolü (sadece okundu, 0 $): ${baglantiOzeti(b)}`, { neden: "Patron: bağlantıları ve bakiyeleri kontrol et, para harcama", kapi });
   }
   if (eskiBeyin && !(await kvOku(env, "yp:eski-beyin"))) { try { await env.KAYIT.put("yp:eski-beyin", JSON.stringify({ zaman: simdi, ...(await eskiBeyin()) })); } catch { /* sonraki turda yeniden denenir */ } }
-  const m = b.manken || {};
+  const m = b.manken || {}, isler = (await kvOku(env, "yp:isler")) || {}; // Venom'un aldığı askı fotoğrafları (ortak kaydın kopyası)
   return nabiz(env, simdi, {
     durum: "çalışıyor", kitap: kapi.surum, marka: MARKA, baglanti: baglantiOzeti(b), baglantiZamani: b.zaman,
     manken: { buyuk: Boolean(m.buyuk && m.buyuk.hazir), kucuk: Boolean(m.kucuk && m.kucuk.hazir) },
     uretim: "kapalı — Patron'un onayı olmadan üretim yok", telegram: "kendi botu yok — Venom üzerinden",
+    kaynak: Object.fromEntries(Object.entries(isler).sort((x, y) => (y[1].guncel || 0) - (x[1].guncel || 0)).slice(0, 20).map(([k, v]) => [k, Object.keys(KAYNAK_ACILARI).filter((a) => v.kaynak && v.kaynak[a])])),
   });
 }
