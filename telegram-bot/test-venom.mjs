@@ -2520,12 +2520,16 @@ test("13 Kasım (Patron, B2) TASARIM ÖRNEĞİ — tek seferlik: gece gitmez; 09
   await v.tasarimOrnekAdimi(o.env, ist(14, 9, 10));
   assert.equal(o.g.length, n);
   assert.deepEqual(cagri, []); // onay gelmeden Kemal'e dokunulmaz
+  // 13 Kasım (TEK DEFTER): Venom'un kendi kartının açılışı deftere ayrı satır. Bu satır testin verdiği Kasım saatiyle yazılır; karar satırı
+  // gerçek saatle yazıldığı için defterin 35 günlük temizliği araya girebilir — kart satırı karardan ÖNCE okunur (ders 97).
+  const isdOku = async () => (await o.env.STOK.get().fetch("https://stok/isd-oku", { method: "POST", body: JSON.stringify({ basla: 0, bitis: 4e9, bot: "venom" }) })).json();
+  const isdOnce = await isdOku();
+  assert.ok(isdOnce.some((x) => x.tur === "kart" && /^Patron kartı açıldı \(tasarim\): 🎨 Yeni kanal paylaşım tasarımının örneği/.test(x.ozet)), JSON.stringify(isdOnce.map((x) => [x.tur, x.ozet])).slice(0, 300));
   await v.guncelleme({ callback_query: { id: "c1", from: { id: Number(PATRON) }, data: onayla, message: { chat: { id: Number(PATRON) }, message_id: m[1].govde.message_id || 5 } } }, o.env);
   assert.deepEqual(cagri, [{ acik: true }]);
   assert.ok(patronaGiden(o).some((x) => /^✅ Yeni kanal tasarımı açıldı/.test(x.govde.text || "")));
-  // 13 Kasım (TEK DEFTER): Venom'un kendi kartının açılışı ve Patron'un kararı deftere ayrı satır
-  const isd = await (await o.env.STOK.get().fetch("https://stok/isd-oku", { method: "POST", body: JSON.stringify({ basla: 0, bitis: 4e9, bot: "venom" }) })).json();
-  assert.ok(isd.some((x) => x.tur === "kart" && /^Patron kartı açıldı \(tasarim\): 🎨 Yeni kanal paylaşım tasarımının örneği/.test(x.ozet)), JSON.stringify(isd.map((x) => [x.tur, x.ozet])).slice(0, 300));
+  // Patron'un kararı da deftere ayrı satır
+  const isd = await isdOku();
   assert.ok(isd.some((x) => x.tur === "karar" && /^Patron kartı ONAYLADI \(tasarim\)/.test(x.ozet)));
 });
 
