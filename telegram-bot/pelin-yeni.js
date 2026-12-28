@@ -45,13 +45,13 @@ export const ASKI_REHBERI = [
   "Her fotoğrafın yazısına kod ve açı yazılır: \"5079 ön\", \"5079 arka\", \"5079 detay\". Kodsuz fotoğrafla iş yapılmaz.",
 ].join("\n");
 
-// ---------- ARAÇLAR ve FİYATLAR (fal.ai; eski beyindeki Kasım fiyatları — bağlantı kontrolü canlı fiyatı okursa o geçerlidir) ----------
+// ---------- ARAÇLAR ve FİYATLAR (fal.ai; 29 Aralık 2026 gecesi fal.ai'den canlı okunan fiyatlar — bağlantı kontrolü yeni fiyat okursa o geçerlidir) ----------
 export const GORSEL = { ad: "Nano Banana Pro", uc: "fal-ai/nano-banana-pro/edit", birim: 0.15 };
 export const VIDEO = {
   veofast: { ad: "Google Veo 3.1 Fast, 1080p", uc: "fal-ai/veo3.1/fast/image-to-video", saniye: 0.15 },
   veo31: { ad: "Google Veo 3.1, 1080p", uc: "fal-ai/veo3.1/image-to-video", saniye: 0.4 },
   veolite: { ad: "Google Veo 3.1 Lite, 720p", uc: "fal-ai/veo3.1/lite/image-to-video", saniye: 0.05 },
-  kling: { ad: "Kling 3.0 Pro", uc: "fal-ai/kling-video/v3/pro/image-to-video", saniye: 0.112 },
+  kling: { ad: "Kling 3.0 Pro", uc: "fal-ai/kling-video/v3/pro/image-to-video", saniye: 0.14 }, // Kasım'da 0,112 idi
 };
 export const ACILAR = { on: "ön", yan: "yan", arka: "arka" };
 export const VIDEO_SN = 6, DENEME_TAVAN = 3; // Patron: "Deneme üst sınırı 3 $"

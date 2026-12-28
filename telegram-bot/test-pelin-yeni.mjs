@@ -29,7 +29,7 @@ function ortam({ kv = {}, duzen = "yeni", fal = FAL, hf = HF, cevap = null } = {
     cagri.push({ url: String(url), metod: istek.method || "GET", yetki: new Headers(istek.headers).get("authorization"), govde: istek.body || null });
     if (cevap) { const r = await cevap(String(url), istek); if (r) return r; }
     const u = new URL(url);
-    if (u.host === "api.fal.ai" && u.pathname === "/v1/models/pricing") { const uc = u.searchParams.get("endpoint_id"); return Response.json({ prices: [{ endpoint_id: uc, unit_price: uc === GORSEL.uc ? 0.15 : uc === VIDEO.veofast.uc ? 0.15 : uc === VIDEO.veo31.uc ? 0.4 : uc === VIDEO.veolite.uc ? 0.05 : 0.112, unit: uc === GORSEL.uc ? "image" : "second", currency: "USD" }], has_more: false }); }
+    if (u.host === "api.fal.ai" && u.pathname === "/v1/models/pricing") { const uc = u.searchParams.get("endpoint_id"); return Response.json({ prices: [{ endpoint_id: uc, unit_price: uc === GORSEL.uc ? 0.15 : uc === VIDEO.veofast.uc ? 0.15 : uc === VIDEO.veo31.uc ? 0.4 : uc === VIDEO.veolite.uc ? 0.05 : 0.14, unit: uc === GORSEL.uc ? "images" : "seconds", currency: "USD" }], has_more: false }); }
     if (u.host === "api.fal.ai" && u.pathname === "/v1/account/billing") return Response.json({ error: { type: "authorization_error", message: `admin key required, got ${new Headers(istek.headers).get("authorization")}` } }, { status: 403 });
     if (u.host === "api.higgsfield.ai") return Response.json({ detail: "Invalid or expired API key" }, { status: 401 });
     return new Response("beklenmeyen adres", { status: 500 });
@@ -51,7 +51,7 @@ test("MALİYET KARTI: 5079 denemesi (ön, yan, arka + 1 kısa video) 3 $ sınır
     "Hata olursa kendiliğinden tekrar denenmez, başka ücretli araca geçilmez.",
     "Onayınız olmadan üretim başlamaz.",
   ].join("\n"));
-  assert.deepEqual([maliyetKarti({ kod: "5079", deneme: true, video: "veo31" }).toplam, maliyetKarti({ kod: "5079", deneme: true, video: "veolite" }).toplam, maliyetKarti({ kod: "5079", deneme: true, video: "kling", sn: 5 }).toplam], [2.85, 0.75, 1.01]);
+  assert.deepEqual([maliyetKarti({ kod: "5079", deneme: true, video: "veo31" }).toplam, maliyetKarti({ kod: "5079", deneme: true, video: "veolite" }).toplam, maliyetKarti({ kod: "5079", deneme: true, video: "kling", sn: 5 }).toplam], [2.85, 0.75, 1.15]);
   const asan = maliyetKarti({ kod: "5079", deneme: true, video: "veo31", sn: 8 });
   assert.deepEqual([asan.ok, asan.toplam, asan.neden], [false, 3.65, "üst sınırı aşıyor"]); assert.match(asan.yazi, /AŞIYOR, bu kapsamla üretilmez/);
   assert.equal(maliyetKarti({ bedenler: "38-44", deneme: true }).ok, false); assert.match(maliyetKarti({ kod: "" }).neden, /kodsuz fotoğrafla iş yapılmaz/);
@@ -71,7 +71,7 @@ test("BAĞLANTI KONTROLÜ: sadece OKUR (hepsi GET, sadece fal.ai ve Higgsfield);
   assert.ok(o.cagri.every((c) => /^https:\/\/(api\.fal\.ai\/v1\/(models\/pricing|account\/billing)|api\.higgsfield\.ai\/requests\/0{8}-)/.test(c.url)), o.cagri.map((c) => c.url).join("\n"));
   assert.ok(!o.cagri.some((c) => /queue\.fal\.run|fal\.run|\/estimate\//.test(c.url)), "üretim / ücretli uç çağrıldı");
   assert.deepEqual([b.fal.anahtar, b.fal.durum, b.fal.bakiye.okundu, b.fal.bakiye.kod], [true, "bağlı", false, 403]);
-  assert.deepEqual(b.fal.fiyatlar[GORSEL.uc], { fiyat: 0.15, birim: "image", para: "USD" }); assert.equal(Object.keys(b.fal.fiyatlar).length, 5);
+  assert.deepEqual(b.fal.fiyatlar[GORSEL.uc], { fiyat: 0.15, birim: "images", para: "USD" }); assert.equal(Object.keys(b.fal.fiyatlar).length, 5);
   assert.deepEqual([b.higgsfield.anahtar, b.higgsfield.durum, b.higgsfield.kod], [true, "anahtar reddedildi (HTTP 401)", 401]);
   assert.equal(b.yapayZeka, true);
   const yazi = JSON.stringify(b);
