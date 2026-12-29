@@ -45,9 +45,13 @@ export function govdeDenetimi(govde) {
     if (u.ad != null && (typeof u.ad !== "string" || u.ad.length > 200)) return { hata: `ürün adı okunamadı (${kod})` };
     if (u.fiyat != null && (!sayiMi(u.fiyat) || u.fiyat < 0 || u.fiyat > EN_FAZLA_FIYAT)) return { hata: `kart bilgisi okunamadı (${kod})` };
     if (u.brAdet != null && (!sayiMi(u.brAdet) || Math.abs(u.brAdet) > EN_FAZLA_ADET)) return { hata: `kart bilgisi okunamadı (${kod})` };
-    urunler.push({ kod, ad: u.ad == null ? "" : u.ad, adet: u.adet, fiyat: u.fiyat == null ? null : u.fiyat, celal: u.celal === true, ikiKart: u.ikiKart === true, brAdet: u.brAdet == null ? null : u.brAdet });
+    urunler.push({ kod, ad: u.ad == null ? "" : u.ad, adet: u.adet, fiyat: u.fiyat == null ? null : u.fiyat, celal: u.celal === true, ikiKart: u.ikiKart === true, brAdet: u.brAdet == null ? null : u.brAdet,
+      // Kartın özel kod alanları (firma; Patron 29.12.2026): köprü kart kart "adet<TAB>ALAN=değer" satırları gönderir. Bozuksa yok sayılır, stok satırı reddedilmez.
+      ozel: typeof u.ozel === "string" && u.ozel ? u.ozel.slice(0, 4000) : null });
   }
-  return { urunler };
+  // Stok tablosunun sütun ADLARI (veri değil): doğru firma alanını bulmak için kapı özetine yazılır.
+  const alanlar = typeof govde.alanlar === "string" && /^[A-Za-z0-9_,]{1,8000}$/.test(govde.alanlar) ? govde.alanlar : null;
+  return { urunler, alanlar };
 }
 
 // Kapının kendi tabloları (ortak depoda). Sayaç: gün × yol × sonuç × neden → kaç kez (her istek ayrı satır tutulmaz).
@@ -88,10 +92,11 @@ export function kopruYaz(depo, magaza, urunler, simdi) {
     if (u.yok) depo.sql.exec("DELETE FROM urun WHERE magaza = ? AND kod = ?", magaza, u.kod);
     else {
       depo.sql.exec(
-        `INSERT INTO urun (magaza, kod, ad, adet, fiyat, guncel, tedarikci, ikikart, bradet) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (magaza, kod) DO UPDATE SET ad = excluded.ad, adet = excluded.adet, fiyat = excluded.fiyat, guncel = excluded.guncel,
-           tedarikci = excluded.tedarikci, ikikart = excluded.ikikart, bradet = excluded.bradet`,
-        magaza, u.kod, String(u.ad || "").slice(0, 120), u.adet, u.fiyat, simdi, u.celal ? "CELAL" : null, u.ikiKart ? 1 : 0, u.brAdet,
+        // Köprü artık fiyat okumuyor (Patron, 29.12.2026): boş gelen fiyat eski kaydı SİLMEZ. Özel alan gelmezse eskisi durur.
+        `INSERT INTO urun (magaza, kod, ad, adet, fiyat, guncel, tedarikci, ikikart, bradet, ozel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (magaza, kod) DO UPDATE SET ad = excluded.ad, adet = excluded.adet, fiyat = COALESCE(excluded.fiyat, urun.fiyat), guncel = excluded.guncel,
+           tedarikci = excluded.tedarikci, ikikart = excluded.ikikart, bradet = excluded.bradet, ozel = COALESCE(excluded.ozel, urun.ozel)`,
+        magaza, u.kod, String(u.ad || "").slice(0, 120), u.adet, u.fiyat, simdi, u.celal ? "CELAL" : null, u.ikiKart ? 1 : 0, u.brAdet, u.ozel == null ? null : u.ozel,
       );
     }
     yazilan += 1;
@@ -198,6 +203,8 @@ export function kapiIslem(depo, g) {
   if (!kb.ilk) { kb.ilk = simdi; kvYaz = true; }
   kb.son = simdi; kb.n += 1; kb.anahtar = yeniUydu ? "yeni" : "eski";
   if (d.urunler.length) { kb.sonDegisim = simdi; kb.sonSatir = d.urunler.length; if (!kb.ilkDegisim) { kb.ilkDegisim = simdi; kvYaz = true; } }
+  if (d.alanlar && oz.stokAlanlari !== d.alanlar) { oz.stokAlanlari = d.alanlar; kvYaz = true; }
+  if (!oz.firmaIlk && d.urunler.some((u) => u.ozel)) { oz.firmaIlk = simdi; kvYaz = true; } // özel alanlı ilk gönderim: hemen ortak kayda
   return bitir(200, { ok: true, yazilan: s.yazilan });
 }
 

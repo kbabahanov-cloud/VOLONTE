@@ -11,6 +11,7 @@
 import { duzenAcik, isKapisi, defterKural } from "./yeni-duzen.js";
 import { durdurulduMu } from "./durdurma.js";
 import { kartDokumu, DOKUM_SURUM } from "./kart-dokum.js";
+import { firmaRaporu, FIRMA_SURUM } from "./firma-rapor.js";
 import { sha256 } from "./sha256.js";
 
 export const MAGAZA = "VOLONTE"; // sabit: Sami başka mağaza okumaz
@@ -41,8 +42,10 @@ export function stokListesi(ham, simdi, kemal = null) {
     };
   }).sort((a, b) => b.adet - a.adet || a.kod.localeCompare(b.kod));
   const son = k && Number(k.son) > 0 ? Number(k.son) : 0, topla = (l) => l.reduce((s, m) => s + m.adet, 0), celal = modeller.filter((m) => m.celal);
-  const dk = kartDokumu(urunler);
+  const dk = kartDokumu(urunler), fr = firmaRaporu(urunler);
   return {
+    // Firma firma stok raporu (Patron, 29.12.2026): köprünün gönderdiği özel kod alanından; alan doğrulanmadıysa kart adındaki ekten.
+    firma: fr, firmaImza: sha256(FIRMA_SURUM + JSON.stringify([fr.kaynak, fr.alan, fr.satir, fr.ozelli, fr.uyusmaz, fr.toplam, fr.firmalar.map((f) => [f.ad, f.kodlar]), fr.yazmiyor && fr.yazmiyor.kodlar, fr.fark])).slice(0, 16),
     kart: dk.kart, firmalar: dk.firmalar, kartFark: dk.fark, // stok kartı dökümü: sayılar + kart adındaki ek (kayıttaki yazılışıyla)
     kartImza: sha256(DOKUM_SURUM + JSON.stringify(dk.kartlar.map((x) => [x.kod, x.ad, x.adet, x.celal, x.bKart, x.ikiKart]))).slice(0, 16),
     zaman: simdi, magaza: MAGAZA,
@@ -54,7 +57,9 @@ export function stokListesi(ham, simdi, kemal = null) {
 // Kartların tamamı (fiyatsız): kod, kayıttaki ad, adet, ek, benzer yazılış anahtarı, köprünün işaretleri. Ayrı kayda yazılır (stok kaydı küçük kalsın).
 export function kartKaydi(ham, simdi) {
   const k = (ham && ham.kopru) || null, urunler = ham && ham.magaza === MAGAZA && Array.isArray(ham.urunler) ? ham.urunler : [], dk = kartDokumu(urunler);
-  return { zaman: simdi, magaza: MAGAZA, veri: { son: k && Number(k.son) > 0 ? Number(k.son) : 0 }, kart: dk.kart, fark: dk.fark, kartlar: dk.kartlar.map(({ mal, eksi, ...x }) => x) };
+  const oz = new Map(urunler.map((u) => [String(u.kod), typeof u.ozel === "string" ? u.ozel : null])), fr = firmaRaporu(urunler);
+  return { zaman: simdi, magaza: MAGAZA, veri: { son: k && Number(k.son) > 0 ? Number(k.son) : 0 }, kart: dk.kart, fark: dk.fark, firma: { kaynak: fr.kaynak, alan: fr.alan, adaylar: fr.adaylar, satir: fr.satir, ozelli: fr.ozelli, uyusmaz: fr.uyusmaz },
+    kartlar: dk.kartlar.map(({ mal, eksi, ...x }) => ({ ...x, ozel: oz.get(x.kod) || null })) }; // ozel: köprünün gönderdiği özel kod alanları (kart kart), olduğu gibi
 }
 // Verinin yaşı listenin okunduğu ana değil, BAKILDIĞI ana göre hesaplanır (simdi verilmezse kaydın yazıldığı an).
 export const veriEski = (l, simdi = null) => !l || !l.veri || !l.veri.son || (simdi == null ? Number(l.zaman) || 0 : simdi) - l.veri.son > ESKI_SN;
@@ -92,7 +97,7 @@ async function nabiz(env, simdi, v) {
   } catch { return v; }
 }
 // İçerik imzası: veri zamanı YOK (köprü 5 dakikada bir "çalışıyorum" der; her seferinde kayıt ve defter yazılmaz).
-const ozetImza = (l) => (l ? `${l.veri.degisim}|${l.model}|${l.adet}|${l.veri.eski ? 1 : 0}|${l.modeller.map((m) => `${m.kod}:${m.adet}:${m.renkler.join("/")}:${m.bedenler}:${m.celal ? 1 : 0}${m.bKart ? 1 : 0}${m.ikiKart ? 1 : 0}`).join(",")}|${l.kartImza || ""}` : "");
+const ozetImza = (l) => (l ? `${l.veri.degisim}|${l.model}|${l.adet}|${l.veri.eski ? 1 : 0}|${l.modeller.map((m) => `${m.kod}:${m.adet}:${m.renkler.join("/")}:${m.bedenler}:${m.celal ? 1 : 0}${m.bKart ? 1 : 0}${m.ikiKart ? 1 : 0}`).join(",")}|${l.kartImza || ""}|${l.firmaImza || ""}` : "");
 
 // Zamanlı tur. Dönüş: nabız kaydı (yeni düzen bağlı değilse null — hiçbir iş yok).
 export async function samiZamanli(env, simdi = Math.floor(Date.now() / 1000)) {

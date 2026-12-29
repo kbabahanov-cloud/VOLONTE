@@ -16,6 +16,7 @@
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır (ortak depoda durur).
 import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR, CALISAN_BOTLAR, EMIR_ISLERI, emirKurali, emirOku, emirGecerli, emirYedek, emirKapsar } from "./yeni-duzen.js";
 import { kartDokumYazisi } from "./kart-dokum.js";
+import { firmaHazirMi, firmaMesajlari, firmaSorusu, FIRMA_SORUSU } from "./firma-rapor.js";
 import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokYazisi, tarihSaat as stokTarihi, sayi as stokSayisi, CANLI_BASI, ESKI_SN as STOK_ESKI_SN } from "./sami-yeni.js";
 import { bugunSessizlik } from "./magaza-saat.js";
 import { KAPI_KV } from "./kopru-kapi.js";
@@ -456,6 +457,44 @@ async function kartDokumHaberi(c) {
     await defterKural(c.env, "venom", `Stok kartı dökümü Patron'a yazıldı (${stokSayisi(l.kart.toplam)} kart, ${stokSayisi(l.model)} model, ${stokSayisi(l.adet)} adet)`, { neden: "Patron: stok kartı dökümü tek kısa mesaj; sayılar Sami'nin kaydından", kapi });
   }
 }
+// FİRMA FİRMA STOK RAPORU (Patron, 29 Aralık 2026 akşam): mağazadan firma alanlı ilk yeni veri gelince Venom raporu KENDİLİĞİNDEN gönderir —
+// önce tek özet, sonra malı olan her firmaya ayrı mesaj (sadece kod ve adet), en sonda firması yazmayanlar. İstek kaydı başına BİR kez;
+// her gün kendiliğinden gelmez (sonrası: Patron "firma raporu" / "<firma> raporu" yazınca). Toplam tutmuyorsa ya da alan doğrulanmadıysa
+// GÖNDERİLMEZ. İstekteki son saate kadar gidemediyse sebebi TEK satır yazılır; veri gelince rapor yine gider. Sadece Patron'a; yapay zekâ yok (0 $).
+export const FIRMA_ISTEK = "yv:firmaIstek"; // { kimlik, zaman, sonSaat }
+async function firmaRaporHaberi(c) {
+  const an = c.an();
+  if (c.d.firmaBak && an - c.d.firmaBak < 60 && an >= c.d.firmaBak) return;
+  c.d.firmaBak = an; c.degisti = true;
+  if (!patronlar(c).length) return;
+  const istek = await kvOku(c.env, FIRMA_ISTEK, null), kim = istek && istek.kimlik ? String(istek.kimlik) : "";
+  if (!kim || c.d.firmaRapor === kim) return;
+  const l = await kvOku(c.env, STOK_KAYDI, null), son = l && l.veri ? Number(l.veri.son) || 0 : 0, bas = Number(istek.zaman) || 0;
+  const yeniVeri = son > bas, h = l && l.firma ? firmaHazirMi(l.firma) : { hazir: false, neden: "Sami'nin kaydında firma raporu henüz yok" };
+  const kapi = await isKapisi(c.env, "venom", "sorun_arastirma", { simdi: an });
+  if (!kapi.izin) return;
+  if (yeniVeri && h.hazir) {
+    const mesajlar = firmaMesajlari(l.firma, son), sira = c.d.firmaSira && c.d.firmaSira.kim === kim ? c.d.firmaSira : (c.d.firmaSira = { kim, n: 0 });
+    while (sira.n < mesajlar.length) { // yarıda kalırsa sonraki turda kaldığı mesajdan sürer: aynı mesaj iki kez gitmez
+      let tamam = false;
+      for (const p of patronlar(c)) { const r = await yazUzun(c, p, mesajlar[sira.n]); tamam = Boolean(r && r.ok) || tamam; }
+      if (!tamam) return;
+      sira.n += 1;
+    }
+    c.d.firmaRapor = kim; c.d.firmaSira = null;
+    try { await c.env.KAYIT.put(FIRMA_ISTEK, JSON.stringify({ ...istek, gonderildi: an, mesaj: mesajlar.length, veri: son })); } catch { /* makbuz yazılamadıysa rapor yine tek kalır: kimlik kayıtta */ }
+    await defterKural(c.env, "venom", `Firma firma stok raporu Patron'a yazıldı (${stokSayisi(l.firma.firmalar.length)} firma, ${stokSayisi(l.firma.toplam.model)} model, ${stokSayisi(l.firma.toplam.adet)} adet; ${mesajlar.length} mesaj)`, { neden: "Patron: firma alanlı ilk yeni veri gelince rapor kendiliğinden; sayılar Sami'nin kaydından", kapi });
+    return;
+  }
+  if (Number(istek.sonSaat) > 0 && an >= Number(istek.sonSaat) && c.d.firmaGec !== kim) {
+    const neden = !yeniVeri ? `mağaza bilgisayarından ${stokTarihi(bas).slice(11)}'den beri veri gelmedi (son veri ${son ? stokTarihi(son) : "yok"}) — bilgisayar açılmamış, Windows oturumu açılmamış ya da internet yok` : h.neden;
+    if (await patronaYaz(c, `Firma raporu henüz gönderilemedi: ${neden}. Veri gelince kendiliğinden gönderirim.`)) {
+      c.d.firmaGec = kim;
+      try { await c.env.KAYIT.put(FIRMA_ISTEK, JSON.stringify({ ...istek, gecikme: an, neden: String(neden).slice(0, 300) })); } catch { /* makbuz */ }
+      await defterKural(c.env, "venom", `Firma raporu süresinde gidemedi, sebebi Patron'a tek satır yazıldı: ${String(neden).slice(0, 160)}`, { neden: "Patron: 20:30'a kadar veri gelmezse sebebi tek satır", kapi });
+    }
+  }
+}
 const MAGAZA_REDDI = /veri|kart|biçim|adet|ürün|stoğun|kod|ikinci anahtar|eski anahtar/;
 async function stokHaberi(c) {
   const an = c.an(), ara = c.d.canliStok ? 600 : 60;
@@ -588,6 +627,18 @@ async function patronMesaji(c, b) {
   if (STOK_SORUSU.test(String(b.metin))) {
     await yazUzun(c, b.chat, await samiStokYazisi(c));
     return void (await defterKural(c.env, "venom", "Patron'a Sami'nin stok listesi yazıldı (kayıttan aynen, yapay zekâsız)", { neden: "Patron stok listesini istedi", kapi: { kurallar: [103], surum: c.kapi.surum } }));
+  }
+  // "firma raporu" / "<firma> raporu": o anki stoktan, Sami'nin kaydından AYNEN — yapay zekâ yok (0 $). Sadece Patron'a (bu sohbet).
+  if (FIRMA_SORUSU.test(String(b.metin))) {
+    const l = await kvOku(c.env, STOK_KAYDI, null), fs = firmaSorusu(b.metin, l && l.firma);
+    if (fs) {
+      const fk = l.firma.fark || {}, tutmuyor = Boolean(fk.model || fk.adet);
+      if (tutmuyor) await yaz(c, b.chat, `Firma raporu şu an gönderilemiyor: firmaların toplamı genel toplamı tutmuyor (fark ${stokSayisi(fk.model)} model, ${stokSayisi(fk.adet)} adet). Düzeltilince yazarım.`);
+      else if (fs.tur === "hepsi") for (const m of firmaMesajlari(l.firma, l.veri && l.veri.son)) await yazUzun(c, b.chat, m);
+      else if (fs.tur === "firma") await yazUzun(c, b.chat, fs.yazi);
+      else await yaz(c, b.chat, `${fs.ad}: stokta malı yok.`);
+      return void (await defterKural(c.env, "venom", `Patron'a firma raporu yazıldı (${fs.tur === "hepsi" ? "bütün firmalar" : "tek firma"}; kayıttan aynen, yapay zekâsız)`, { neden: "Patron firma raporunu istedi", kapi: { kurallar: [103], surum: c.kapi.surum } }));
+    }
   }
   const dur = await aiDurumu(c);
   if (!dur.ok) {
@@ -1111,7 +1162,7 @@ async function tur(env, an, kapi, kitap, yoklamaSn) {
     await yaz(c, d.islenen.chat, "Son mesajına cevap veremedim (teknik hata, kayda geçti). Bir kez daha yaz.");
     d.islenen = null; c.degisti = true; await kaydet();
   }
-  const adimlar = [["onay kartları", () => onayKartlari(c)], ["Pelin kartları", () => pelinKartlari(c)], ["sorunlar", () => sorunKuyrugu(c)], ["harcama", () => harcamaBekcisi(c)], ["mağaza stoğu", () => stokHaberi(c)], ["stok kartı dökümü", () => kartDokumHaberi(c)], ["sabah raporu", () => sabahRaporu(c)], ["deneme", () => denemeSorusu(c)]];
+  const adimlar = [["onay kartları", () => onayKartlari(c)], ["Pelin kartları", () => pelinKartlari(c)], ["sorunlar", () => sorunKuyrugu(c)], ["harcama", () => harcamaBekcisi(c)], ["mağaza stoğu", () => stokHaberi(c)], ["stok kartı dökümü", () => kartDokumHaberi(c)], ["firma raporu", () => firmaRaporHaberi(c)], ["sabah raporu", () => sabahRaporu(c)], ["deneme", () => denemeSorusu(c)]];
   for (const [ad, adim] of adimlar) { try { await adim(); } catch (e) { c.hata = `${ad}: ${hataYazisi(e)}`; } }
   await kaydet();
   const bitis = Date.now() + Math.max(0, yoklamaSn) * 1000;

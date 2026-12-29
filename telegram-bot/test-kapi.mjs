@@ -45,7 +45,7 @@ test("biçim denetimi: bozuk gönderimin hiçbir satırı geçmez; iç kartlar (
   assert.match(govdeDenetimi({ urunler: [null] }).hata, /okunamadı/);
   assert.match(govdeDenetimi({ urunler: Array.from({ length: 2001 }, (_, i) => ({ kod: String(100000 + i), adet: 1 })) }).hata, /çok fazla ürün/);
   const r = govdeDenetimi({ urunler: [{ kod: " 3001 ", ad: "A", adet: 5, fiyat: 12.5, celal: true, brAdet: 3 }, { kod: "000123", adet: 9 }, { kod: "3002", yok: true }] });
-  assert.deepEqual(r.urunler, [{ kod: "3001", ad: "A", adet: 5, fiyat: 12.5, celal: true, ikiKart: false, brAdet: 3 }, { kod: "3002", yok: true }]);
+  assert.deepEqual(r.urunler, [{ kod: "3001", ad: "A", adet: 5, fiyat: 12.5, celal: true, ikiKart: false, brAdet: 3, ozel: null }, { kod: "3002", yok: true }]);
   assert.deepEqual(govdeDenetimi({ urunler: [] }).urunler, []); // boş liste = köprünün "çalışıyorum" işareti
 });
 
@@ -265,7 +265,7 @@ test("kapının kodunda Telegram, yapay zekâ ya da dışarıya giden adres yok;
 
 test("mağaza bilgisayarındaki köprü dosyası: sadece stok; yeni anahtarı kendisi kurar, anahtar ekrana / günlüğe / panoya yazılmaz, buluta sadece özeti gider", () => {
   const ps = readFileSync(new URL("../sami/sami.ps1", import.meta.url), "utf8");
-  assert.ok(Number(/^\$SURUM = "(\d+)"/m.exec(ps)[1]) >= 2026122901);
+  assert.ok(Number(/^\$SURUM = "(\d+)"/m.exec(ps)[1]) >= 2026122902);
   assert.match(ps, /^\$SADECE_STOK = \$true$/m);
   const esitle = ps.slice(ps.indexOf("function Esitle("), ps.indexOf("function Bekle"));
   assert.ok(esitle.indexOf("if ($SADECE_STOK) { return") > 0 && esitle.indexOf("if ($SADECE_STOK) { return") < esitle.indexOf("SatisGonder"), "satış / cari / ciro / gider adımlarından önce döner");
@@ -276,6 +276,34 @@ test("mağaza bilgisayarındaki köprü dosyası: sadece stok; yeni anahtarı ke
   assert.ok(!/anahtar\s*=\s*\$yeni|yeni\s*=\s*\$yeni\s*\}/.test(yenile.replace(/Anahtar = \(ConvertTo-SecureString \$yeni[^)]*\)/g, "")), "yeni anahtar istek gövdesine konmaz");
   assert.match(yenile, /Sifre = \$g\.Sifre/); // Vegawin şifresi aynen geçer
   assert.ok(yenile.indexOf("Invoke-RestMethod") < yenile.indexOf('Move-Item "$GizliDosya.yeni"'), "kayıt ancak bulut kabul ettikten sonra değişir");
+  // FİRMA ALANI (Patron, 29.12.2026): özel kod alanları okunur; fiyat artık sorguda yok; özel alanlı sorgu olmazsa stok yine gider
+  const sorgu = ps.slice(ps.indexOf("function StokSorgusu"), ps.indexOf("# ---- Günlük satış"));
+  assert.ok(!/SELECT TOP 1 B\.SATISFIYATI1/.test(ps), "satış fiyatı okunmaz");
+  assert.match(sorgu, /CAST\(NULL AS FLOAT\) AS FIYAT/); assert.match(sorgu, /S\.\[\$sa\] AS \[OZ_\$sa\]/);
+  assert.match(sorgu, /-notmatch '\(\?i\)\(FIYAT\|TUTAR\|MALIYET/, "para / muhasebe sütunları aday olamaz");
+  const urunler = ps.slice(ps.indexOf("function Urunler("), ps.indexOf("function Gonder("));
+  assert.match(urunler, /catch \{ \$q\.ozel = @\(\); \$tablo = Sorgu \$sifre \$q\.sqlTemel \}/);
+  assert.match(ps, /function Imza\(\$u\) \{ return "[^"]*\|\$\(\$u\.ozel\)" \}/, "firma alanı değişince satır yeniden gider");
   // köprü Vegawin'e yazmaz: dosyada veri değiştiren SQL sözü yok (kilit: sadece SELECT)
   assert.match(ps, /KİLİT 1: sadece SELECT/);
+});
+
+test("FİRMA ALANI: kapı özel alanları saklar; bozuk özel alan stok satırını reddettirmez; boş gelen fiyat eski fiyatı silmez", () => {
+  const d = govdeDenetimi({ urunler: [{ kod: "5161", ad: "5161 ZED", adet: 7, ozel: "7\tKOD1=ZED" }, { kod: "5162", adet: 1, ozel: 42 }], alanlar: "IND,STOKKODU,KOD1" });
+  assert.equal(d.hata, undefined);
+  assert.equal(d.urunler[0].ozel, "7\tKOD1=ZED"); assert.equal(d.urunler[1].ozel, null); assert.equal(d.alanlar, "IND,STOKKODU,KOD1");
+  assert.equal(govdeDenetimi({ urunler: [], alanlar: "a b; DROP" }).alanlar, null, "sütun adı olmayan yazı alınmaz");
+});
+
+test("FİRMA ALANI depoda: özel alan yazılır ve Sami'nin listesinde döner; fiyatsız yeni gönderim eski fiyatı SİLMEZ, özel alansız gönderim eski özel alanı silmez", () => {
+  const depo = new StokDeposu(sqlKur());
+  const yaz = (urunler, simdi) => kapiIslem(depo, { yol: "/kopru", magaza: "VOLONTE", eskiUydu: true, simdi, govde: { urunler, alanlar: "IND,STOKKODU,KOD1" } });
+  assert.equal(yaz([{ kod: "5161", ad: "5161 ZED", adet: 7, fiyat: 100 }], 1000).durum, 200);
+  const r = yaz([{ kod: "5161", ad: "5161 ZED", adet: 6, fiyat: null, ozel: "6\tKOD1=ZED" }], 2000);
+  assert.equal(r.durum, 200); assert.equal(r.kv.stokAlanlari, "IND,STOKKODU,KOD1"); assert.equal(r.kv.firmaIlk, 2000);
+  assert.equal(depo.tek("SELECT fiyat FROM urun WHERE kod = '5161'").fiyat, 100, "fiyat silinmedi");
+  assert.deepEqual(depo.magazaListe("VOLONTE").urunler.map((u) => [u.kod, u.adet, u.ozel]), [["5161", 6, "6\tKOD1=ZED"]]);
+  yaz([{ kod: "5161", ad: "5161 ZED", adet: 5 }], 3000);
+  assert.equal(depo.magazaListe("VOLONTE").urunler[0].ozel, "6\tKOD1=ZED");
+  assert.ok(!("fiyat" in depo.magazaListe("VOLONTE").urunler[0]), "Sami'ye fiyat dönmez");
 });

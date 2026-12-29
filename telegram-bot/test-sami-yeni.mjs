@@ -77,7 +77,7 @@ test("DEPO: /magaza-liste sadece istenen mağazayı verir; fiyat dönmez; öteki
   assert.equal(r.magaza, "VOLONTE"); assert.equal(r.kopru.son, VERI); assert.equal(r.kopru.adet, 6);
   assert.deepEqual(r.urunler.map((u) => u.kod), ["3537", "5068", "5079", "600", "6404", "9334"]);
   assert.ok(r.urunler.every((u) => !("fiyat" in u)), "fiyat döndü");
-  assert.deepEqual(Object.keys(r.urunler[0]).sort(), ["ad", "adet", "bkart", "guncel", "ikikart", "kod", "tedarikci"]);
+  assert.deepEqual(Object.keys(r.urunler[0]).sort(), ["ad", "adet", "bkart", "guncel", "ikikart", "kod", "ozel", "tedarikci"]);
   assert.ok(!JSON.stringify(r).includes("7777") && !JSON.stringify(r).includes("5079-1"), "öteki mağazanın satırı döndü");
   assert.deepEqual((await (await o.iste("/magaza-liste", { magaza: "volonte'; DROP TABLE urun; --" })).json()), { magaza: null, kopru: null, urunler: [] });
   assert.deepEqual((await (await o.iste("/magaza-liste", {})).json()).urunler, []);
@@ -147,7 +147,12 @@ test("STOK KARTI DÖKÜMÜ (Patron, 29 Aralık akşam): kart sayıları ve kart 
   // kartların tamamı: sıfır adetli kart da var; sadece VOLONTE; fiyat yok
   assert.deepEqual(k.kartlar.map((x) => [x.kod, x.ad, x.adet, x.ek]), [["600", "600 M", 96, "M"], ["3537", "3537 B", 91, "B"], ["5068", "5068 CELAL", 0, "CELAL"], ["5079", "5079 CELAL", 20, "CELAL"], ["6404", "6404", 12, ""], ["9334", "9334", 19, ""]]);
   assert.ok(!/fiyat|7777|BLACKROSE/.test(JSON.stringify(k))); assert.deepEqual(k.kart, l.kart); assert.equal(k.veri.son, VERI);
-  assert.deepEqual(k.kartlar.find((x) => x.kod === "3537"), { kod: "3537", ad: "3537 B", adet: 91, ek: "B", aile: "B", adKodFarkli: false, numarasiz: false, celal: false, bKart: true, ikiKart: false, guncel: VERI });
+  assert.deepEqual(k.kartlar.find((x) => x.kod === "3537"), { kod: "3537", ad: "3537 B", adet: 91, ek: "B", aile: "B", adKodFarkli: false, numarasiz: false, celal: false, bKart: true, ikiKart: false, guncel: VERI, ozel: null });
+  // FİRMA RAPORU (Patron, 29.12.2026): köprü özel alan göndermediyse kaynak kart adındaki ektir; toplamlar yine tutar; kayıtta fiyat yok
+  assert.equal(l.firma.kaynak, "ad"); assert.equal(l.firma.ozelli, 0); assert.deepEqual(l.firma.fark, { model: 0, adet: 0 });
+  assert.deepEqual([l.firma.toplam.model, l.firma.toplam.adet], [l.model, l.adet]);
+  assert.ok(l.firmaImza && !/fiyat/i.test(JSON.stringify(l.firma)));
+  assert.deepEqual(Object.keys(k.firma).sort(), ["adaylar", "alan", "kaynak", "ozelli", "satir", "uyusmaz"]);
   assert.match(stokYazisi(l), /\nStok kartı: 6 — 5 tanesinde mal var, 1 sıfır, 0 eksi\.\n/);
   // malı olmayan bir kartın adı değişirse (stok aynı) kart kaydı yenilenir
   await o.iste("/yaz", { magaza: "VOLONTE", simdi: T0 + 60, urunler: [{ kod: "5068", ad: "5068 CELAL X", adet: 0, fiyat: 30, celal: true }] });

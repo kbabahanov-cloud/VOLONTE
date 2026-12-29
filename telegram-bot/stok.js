@@ -88,7 +88,7 @@ export class StokDeposu {
     // Tedarikçi (29 Ekim): Vegawin kodunda "CELAL" geçen kartlar Celal'in malı (köprü sadece işaret gönderir, ek yazıyı değil).
     // Black Rose adedi (30 Ekim): Vegawin kodu "B" ile biten kartların (3900B, 3900B20) adedi; köprü sadece sayıyı gönderir,
     // ek yazının kendisini değil. null = o modelin Black Rose kartı yok.
-    for (const [sutun, tur] of [["tedarikci", "TEXT"], ["ikikart", "INTEGER"], ["bradet", "REAL"]]) {
+    for (const [sutun, tur] of [["tedarikci", "TEXT"], ["ikikart", "INTEGER"], ["bradet", "REAL"], ["ozel", "TEXT"]]) {
       try { this.sql.exec(`ALTER TABLE urun ADD COLUMN ${sutun} ${tur}`); } catch { /* zaten var */ }
     }
     for (const tablo of ["arsiv", "arsiv_dosya"]) for (const islem of ["UPDATE", "DELETE"]) {
@@ -659,7 +659,7 @@ export class StokDeposu {
     return {
       magaza: m,
       kopru: this.tek("SELECT son, adet, degisim, kalp FROM kopru WHERE magaza = ?", m) || null,
-      urunler: this.hepsi("SELECT kod, ad, adet, guncel, tedarikci, ikikart, (bradet IS NOT NULL) AS bkart FROM urun WHERE magaza = ? ORDER BY kod", m),
+      urunler: this.hepsi("SELECT kod, ad, adet, guncel, tedarikci, ikikart, (bradet IS NOT NULL) AS bkart, ozel FROM urun WHERE magaza = ? ORDER BY kod", m),
     };
   }
   // Celal'in Vegawin'deki bütün modelleri: köprünün "CELAL" işaretlediği kartlar + Patron'un listesi (kural 31)

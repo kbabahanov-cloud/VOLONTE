@@ -4,7 +4,7 @@
 # Kilitler: (1) her sorgu SadeceOku() denetiminden geçer, SELECT dışı her şey reddedilir;
 # (2) bağlantı ApplicationIntent=ReadOnly ile açılır; (3) her sorgu bir işlem (transaction)
 # içinde çalışır ve sonunda geri alınır (Rollback); (4) veritabanı kullanıcısı zaten sadece okuma.
-# Stok: STOKKODU, MALINCINSI, adet (ENVANTER toplamı) ve SATISFIYATI1. Vergi no, TC kimlik no okunmaz.
+# Stok: STOKKODU, MALINCINSI, adet (ENVANTER toplamı) ve kartın özel kod alanları (firma). Fiyat, tutar, müşteri adı, vergi no, TC kimlik no okunmaz.
 # 3 Kasım (Patron onayı): ciro, gider ve kâr raporu için alış/satış fiyatı ve giderler de okunur — SADECE Patron'un
 # Sami raporlarına gider; başka hiçbir bota, kanala, siteye, Fuat'a/Nuri'ye gitmez.
 #
@@ -45,7 +45,7 @@ $DEPO = if ($null -ne $Ayar.depo) { [int]$Ayar.depo } else { 1 }
 $BAG_ADAYLARI = @("STOKNO", "STOKIND", "STOK_IND", "STOKID", "STOK_ID", "STOK")
 $PARTI = 200   # bir gönderimde en fazla ürün
 # Köprü sürümü (2 Kasım): kendini güncelleme bununla karşılaştırır. sami/yayinla.sh yeni sürümü Cloudflare'e koyar.
-$SURUM = "2026122901"
+$SURUM = "2026122902"
 # SADECE STOK (Patron, 29 Aralık 2026): köprü yalnız stok kartlarını okur ve gönderir. Satış, cari, ciro ve gider okunmaz, gönderilmez
 # (bulut tarafı da bu yolları kabul etmez). Yeniden açmak Patron'un kararıdır.
 $SADECE_STOK = $true
@@ -126,11 +126,17 @@ function StokSorgusu([string]$sifre) {
   }
   $bb = BagSutunu $b $T_BIRIM
   $db = BagSutunu $d $T_DEPO
-  $sql = "SELECT S.STOKKODU AS KOD, S.MALINCINSI AS AD, " +
-    "(SELECT TOP 1 B.SATISFIYATI1 FROM $T_BIRIM B WHERE B.$bb = S.IND) AS FIYAT, " +
-    "(SELECT SUM(E.ENVANTER) FROM $T_DEPO E WHERE E.$db = S.IND AND E.DEPO = $DEPO AND (E.BELGETIPI IS NULL OR E.BELGETIPI <> 67)) AS ADET " +
-    "FROM $T_STOK S WHERE S.STATUS = 1 AND S.IND >= 100"
-  return @{ sql = $sql; birimBag = $bb; depoBag = $db; stok = $s; birim = $b; depo = $d }
+  # FİRMA ALANI (Patron, 29 Aralık 2026 — kalıcı okuma izni): stok kartının özel kod / grup alanları da okunur (firma adı Vegawin'de
+  # kartın "1. özel kod" alanındadır; hangi sütun olduğunu bulut, kart adındaki ekle karşılaştırarak doğrular). FİYAT, TUTAR ve MÜŞTERİ ADI
+  # OKUNMAZ: satış fiyatı artık sorguda yok (boş gider); adı para / muhasebe / barkod / tarih olan sütunlar aday olamaz.
+  $ozel = @($s | Where-Object { $_ -match '^[A-Za-z0-9_]+$' -and $_ -match '(?i)(KOD\w*\d+$|OZEL|GRUP|GRUB|MARKA|URETICI|TEDARIK|SATICI|FIRMA|CARI)' -and $_ -notmatch '(?i)(FIYAT|TUTAR|MALIYET|BAKIYE|BORC|ALACAK|ISK|KDV|OTV|MUH|BARKOD|BARCODE|STOKKODU|TARIH)' } | Select-Object -First 20)
+  $ozelSql = ""
+  foreach ($sa in $ozel) { $ozelSql += "S.[$sa] AS [OZ_$sa], " }
+  $adetSql = "(SELECT SUM(E.ENVANTER) FROM $T_DEPO E WHERE E.$db = S.IND AND E.DEPO = $DEPO AND (E.BELGETIPI IS NULL OR E.BELGETIPI <> 67)) AS ADET "
+  $nereden = "FROM $T_STOK S WHERE S.STATUS = 1 AND S.IND >= 100"
+  $temel = "SELECT S.STOKKODU AS KOD, S.MALINCINSI AS AD, CAST(NULL AS FLOAT) AS FIYAT, " + $adetSql + $nereden
+  $sql = "SELECT S.STOKKODU AS KOD, S.MALINCINSI AS AD, CAST(NULL AS FLOAT) AS FIYAT, " + $ozelSql + $adetSql + $nereden
+  return @{ sql = $sql; sqlTemel = $temel; ozel = $ozel; birimBag = $bb; depoBag = $db; stok = $s; birim = $b; depo = $d }
 }
 
 # ---- Günlük satış (fabrika eksik listesi, 29 Ekim) ----
@@ -671,7 +677,10 @@ function Num($v) { if ($v -is [DBNull] -or $null -eq $v) { return $null } return
 # (ek yazının kendisi gitmez). Aynı kodun hem normal hem CELAL kartı varsa model Celal'e sayılır, ikiKart=true.
 function Urunler([string]$sifre) {
   $q = StokSorgusu $sifre
-  $tablo = Sorgu $sifre $q.sql
+  $tablo = $null
+  try { $tablo = Sorgu $sifre $q.sql }
+  catch { $q.ozel = @(); $tablo = Sorgu $sifre $q.sqlTemel }   # özel alanlarla sorgu olmazsa stok yine gider (firma alanı boş kalır)
+  $script:StokAlanlari = (@($q.stok) -join ",")                # sadece sütun ADLARI (veri değil): bulut doğru alanı bulabilsin
   $sonuc = @{}
   $uymayan = 0
   foreach ($r in $tablo.Rows) {
@@ -679,6 +688,11 @@ function Urunler([string]$sifre) {
     if (-not $kod) { $uymayan++; continue }
     $adet = Num $r.ADET; if ($null -eq $adet) { $adet = 0 }
     $fiyat = Num $r.FIYAT
+    # Kartın özel alanları, kart kart: "adet<TAB>ALAN=değer<TAB>ALAN=değer" (boş alan yazılmaz). _EK = stok kodunun rakamdan sonraki eki.
+    $oz = "$adet"
+    $kek = (([string]$r.KOD).Trim() -replace '^\d+\s*', '')
+    if ($kek) { $oz += ("`t" + "_EK=" + ($kek -replace '[\t\r\n]', ' ')) }
+    foreach ($sa in $q.ozel) { $dv = Deger ($r["OZ_$sa"]); if ($dv) { $oz += ("`t" + $sa + "=" + ($dv -replace '[\t\r\n]', ' ')) } }
     $celalKart = ([string]$r.KOD) -match '(?i)CELAL'
     # Black Rose kartı (30 Ekim): Vegawin kodunda rakamlardan sonra (boşluklu ya da bitişik) "B" gelen kart: "3634 B 20",
     # "3634 B", "3634B", "3634B20". "B"den sonra harf gelirse (ör. "3634 BEJ") sayılmaz. Dışarıya SADECE adedi gider (brAdet);
@@ -686,9 +700,10 @@ function Urunler([string]$sifre) {
     $brKart = ([string]$r.KOD).Trim().ToUpperInvariant() -cmatch '^\d{3,6}\s*B(?![A-Z])'
     if ($sonuc.ContainsKey($kod)) {
       $u = $sonuc[$kod]; $u.adet += $adet
+      $u.ozel += ("`n" + $oz)
       if ($null -ne $fiyat -and ($null -eq $u.fiyat -or $fiyat -gt $u.fiyat)) { $u.fiyat = $fiyat }
     } else {
-      $u = @{ kod = $kod; ad = ([string]$r.AD).Trim(); adet = $adet; fiyat = $fiyat; nC = 0; nN = 0; brAdet = $null }
+      $u = @{ kod = $kod; ad = ([string]$r.AD).Trim(); adet = $adet; fiyat = $fiyat; nC = 0; nN = 0; brAdet = $null; ozel = $oz }
       $sonuc[$kod] = $u
     }
     if ($celalKart) { $u.nC++ } else { $u.nN++ }
@@ -704,14 +719,14 @@ function Urunler([string]$sifre) {
 function Gonder([string]$anahtar, [object[]]$liste) {
   for ($i = 0; $i -lt $liste.Count; $i += $PARTI) {
     $parca = @($liste[$i..([Math]::Min($i + $PARTI, $liste.Count) - 1)])
-    $govde = @{ urunler = [object[]]$parca } | ConvertTo-Json -Depth 4 -Compress
+    $govde = @{ urunler = [object[]]$parca; alanlar = [string]$script:StokAlanlari } | ConvertTo-Json -Depth 4 -Compress
     Invoke-RestMethod -Method Post -Uri "$($Ayar.venom)/kopru" -TimeoutSec 60 `
       -Headers @{ "X-Magaza" = $Ayar.magaza; "Authorization" = "Bearer $anahtar" } `
       -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($govde)) | Out-Null
   }
 }
 
-function Imza($u) { return "$($u.adet)|$($u.fiyat)|$($u.ad)|$($u.celal)|$($u.ikiKart)|$($u.brAdet)" }
+function Imza($u) { return "$($u.adet)|$($u.fiyat)|$($u.ad)|$($u.celal)|$($u.ikiKart)|$($u.brAdet)|$($u.ozel)" }
 
 # Sadece değişenleri gönderir. Gönderim başarılı olunca son durum kaydedilir; bilgisayar kapalıyken
 # kaçan değişiklikler açılınca bu karşılaştırmayla gider (kaldığı yerden devam).

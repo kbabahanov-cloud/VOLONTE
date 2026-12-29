@@ -15,8 +15,8 @@ import { altYaziGrup, kanalDugmeleri, yaziOzeti } from "./kanal-yazi.js";
 import { siteKaydi, siteYaziOzeti } from "./site-yazi.js";
 import { yeniKemalZamanli, ykYaz } from "./kemal-yeni.js";
 import { pelinIsleri } from "./pelin-uretim.js";
-import { yeniVenomZamanli, venomIsKapisiYeni, yvOku, yvYaz, tg as venomTg, tgDosya as venomTgDosya, MODEL, CEKIRDEK, ARACLAR, temizle, YENI_DUZEN_BASI, STOK_SORUSU, DOKUM_ISTEK } from "./venom-yeni.js";
-import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokListesi, stokYazisi, CANLI_BASI } from "./sami-yeni.js";
+import { yeniVenomZamanli, venomIsKapisiYeni, yvOku, yvYaz, tg as venomTg, tgDosya as venomTgDosya, MODEL, CEKIRDEK, ARACLAR, temizle, YENI_DUZEN_BASI, STOK_SORUSU, DOKUM_ISTEK, FIRMA_ISTEK } from "./venom-yeni.js";
+import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokListesi, stokYazisi, CANLI_BASI, tarihSaat } from "./sami-yeni.js";
 import { KAPI_KV } from "./kopru-kapi.js";
 
 const kitap = readFileSync(new URL("../KURALLAR-PATRON.md", import.meta.url), "utf8");
@@ -1539,4 +1539,50 @@ test("MAĞAZA KÖPRÜSÜ HABERLERİ (Patron, 29 Aralık akşam): ilk canlı veri
   await o.tur(pzt + 11.5 * 3600);
   assert.equal(haber().length, 3); assert.match(haber()[2], /^Mağaza bilgisayarı stok gönderiyor ama kayda alınmıyor: çok fazla kart siliniyor\. Eski kayıt duruyor, üstüne yazılmadı\./);
   assert.ok(o.g.filter((m) => m.metod === "sendMessage").every((m) => m.chat_id === PATRON.id), "haber Patron'dan başkasına gitmez");
+});
+
+test("FİRMA RAPORU (Patron, 29 Aralık akşam): firma alanlı ilk yeni veri gelince kendiliğinden — özet + her firmaya ayrı mesaj; istek başına BİR kez; hazır değilse gitmez, süre dolunca sebebi tek satır; Patron sorunca kayıttan aynen", async () => {
+  const o = ortam();
+  await o.kur();
+  const T = "\t", SON = CANLI_BASI + 9000;
+  const u = (kod, ad, adet, alan) => ({ kod, ad, adet, ozel: alan === undefined ? null : [adet, ...(alan ? [`K1=${alan}`] : [])].join(T) });
+  const tam = [u("5161", "5161 QUX", 48, "QUX"), u("5162", "5162 QUX", 24, "QUX INDIRIM"), u("3001", "3001 Z 20", 10, "ZEDA 20"), u("3002", "3002 Z", 7, "ZEDA"), u("3003", "3003 Z", 0, "ZEDA"), u("3004", "3004 Z", 3, "ZEDA"), u("6401", "ELBISE", 30, ""), u("7001", "7001 W", 0, "WIM")];
+  const kayit = (urunler, son) => stokListesi({ magaza: "VOLONTE", kopru: { son, degisim: son, adet: urunler.length }, urunler }, son + 60, null);
+  const giden = () => gidenler(o.g, PATRON.id).map((m) => m.text).filter((x) => /^(FİRMA RAPORU|QUX\n|ZEDA\n|FİRMASI YAZMIYOR\n|Firma raporu henüz)/.test(x));
+  // istek yokken hiçbir şey gitmez
+  await o.env.KAYIT.put(STOK_KAYDI, JSON.stringify(kayit(tam, SON))); await o.tur(SON + 100);
+  assert.deepEqual(giden(), []);
+  // istek var ama veri istekten ESKİ: beklenir
+  await o.env.KAYIT.put(FIRMA_ISTEK, JSON.stringify({ kimlik: "f1", zaman: SON + 150, sonSaat: SON + 2000 }));
+  await o.tur(SON + 200); assert.deepEqual(giden(), []);
+  // yeni veri geldi ama köprü eski sürümde (özel alan yok): gitmez
+  await o.env.KAYIT.put(STOK_KAYDI, JSON.stringify(kayit(tam.map((x) => ({ ...x, ozel: null })), SON + 300))); await o.tur(SON + 400);
+  assert.deepEqual(giden(), []);
+  // süre doldu: sebebi TEK satır, bir kez
+  await o.tur(SON + 2100); await o.tur(SON + 2200);
+  assert.deepEqual(giden(), ["Firma raporu henüz gönderilemedi: köprü kartların firma alanını henüz göndermedi (eski sürüm çalışıyor). Veri gelince kendiliğinden gönderirim."]);
+  assert.ok(JSON.parse(await o.env.KAYIT.get(FIRMA_ISTEK)).gecikme);
+  // firma alanlı tam veri geldi: özet + 2 firma + firması yazmayanlar = 4 mesaj, sırayla
+  const l = kayit(tam, SON + 2400);
+  await o.env.KAYIT.put(STOK_KAYDI, JSON.stringify(l)); await o.tur(SON + 2500);
+  assert.deepEqual(giden().slice(1), [
+    `FİRMA RAPORU — ${tarihSaat(SON + 2400)}\nQUX: 2 model, 72 adet\nZEDA: 3 model, 20 adet\nFİRMASI YAZMIYOR: 1 model, 30 adet\nTOPLAM: 6 model, 122 adet`,
+    "QUX\n2 model, toplam 72 adet\n5161 → 48 adet\n5162 → 24 adet",
+    "ZEDA\n3 model, toplam 20 adet\n3001 → 10 adet\n3002 → 7 adet\n3004 → 3 adet",
+    "FİRMASI YAZMIYOR\n1 model, toplam 30 adet\n6401 → 30 adet",
+  ]);
+  const makbuz = JSON.parse(await o.env.KAYIT.get(FIRMA_ISTEK));
+  assert.equal(makbuz.gonderildi, SON + 2500); assert.equal(makbuz.mesaj, 4);
+  assert.equal(o.claude.length, 0, "yapay zekâ çağrısı yok");
+  assert.ok((await o.defter()).some((x) => x.startsWith("Firma firma stok raporu Patron'a yazıldı (2 firma, 6 model, 122 adet; 4 mesaj)")));
+  // aynı istek: ertesi turlarda ve yeni veride yeniden GİTMEZ (her gün kendiliğinden gelmez)
+  await o.env.KAYIT.put(STOK_KAYDI, JSON.stringify(kayit(tam.map((x) => (x.kod === "5161" ? u("5161", "5161 QUX", 40, "QUX") : x)), SON + 4000)));
+  await o.tur(SON + 4100); await o.tur(SON + 90000);
+  assert.equal(giden().length, 5);
+  // Patron sorunca: o anki stoktan, aynı biçimde
+  o.ozel(PATRON, "Qux raporu"); await o.tur(SON + 90100);
+  assert.equal(giden()[5], "QUX\n2 model, toplam 64 adet\n5161 → 40 adet\n5162 → 24 adet");
+  o.ozel(PATRON, "firma raporu"); await o.tur(SON + 90200);
+  assert.deepEqual(giden().slice(6).map((x) => x.split("\n")[0]), [`FİRMA RAPORU — ${tarihSaat(SON + 4000)}`, "QUX", "ZEDA", "FİRMASI YAZMIYOR"]);
+  assert.equal(o.claude.length, 0);
 });
