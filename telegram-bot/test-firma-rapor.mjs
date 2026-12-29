@@ -65,7 +65,8 @@ test("MESAJLAR: önce özet, sonra her firmaya ayrı mesaj (kod → adet, çokta
 
 test("HAZIR DEĞİLSE GÖNDERİLMEZ: eski köprü, yarım gönderim, doğrulanmayan alan, tutmayan toplam — sebebi tek cümle", () => {
   assert.match(firmaHazirMi(firmaRaporu(LISTE.map((x) => ({ ...x, ozel: null })))).neden, /henüz göndermedi/);
-  assert.match(firmaHazirMi(firmaRaporu(LISTE.map((x, i) => (i ? x : { ...x, ozel: null })))).neden, /bir kısmında geldi \(10 \/ 11\)/);
+  assert.match(firmaHazirMi(firmaRaporu(LISTE.map((x, i) => (i > 2 ? x : { ...x, ozel: null })))).neden, /bir kısmında geldi \(8 \/ 11\)/);
+  assert.deepEqual(firmaHazirMi(firmaRaporu(LISTE.map((x, i) => (i === 9 ? { ...x, ozel: null } : x)))), { hazir: true }, "tek eski satır raporu bekletmez");
   const bos = firmaRaporu(LISTE.map((x) => ({ ...x, ozel: String(x.adet) })));
   assert.equal(bos.kaynak, "ad"); assert.match(firmaHazirMi(bos).neden, /özel kod alanları boş/);
   const tur = firmaRaporu(LISTE.map((x) => ({ ...x, ozel: x.ozel && x.ozel.replace(/\tK1=[^\t\n]*/g, "") })));

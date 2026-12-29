@@ -110,7 +110,9 @@ export function firmaRaporu(urunler) {
 export function firmaHazirMi(r) {
   if (!r || !r.toplam) return { hazir: false, neden: "firma raporu kayıtta yok" };
   if (!r.ozelli) return { hazir: false, neden: "köprü kartların firma alanını henüz göndermedi (eski sürüm çalışıyor)" };
-  if (r.ozelli < r.satir) return { hazir: false, neden: `firma alanı kartların bir kısmında geldi (${sayi(r.ozelli)} / ${sayi(r.satir)}), gönderim sürüyor` };
+  // Köprü kartları 200'lük partilerle gönderir: yarım gönderimde rapor çıkmaz. Birkaç eski satır özel alansız kalabilir (%10'a kadar): beklenmez,
+  // o kartlar "firması yazmıyor" sayılır.
+  if (r.ozelli < r.satir * 0.9) return { hazir: false, neden: `firma alanı kartların bir kısmında geldi (${sayi(r.ozelli)} / ${sayi(r.satir)}), gönderim sürüyor` };
   if (r.kaynak !== "alan") {
     const a = (r.adaylar || []).filter((x) => x.dolu > 0).slice(0, 4).map((x) => `${x.alan}: ${sayi(x.dolu)} kartta dolu, ${sayi(x.uyum)}/${sayi(x.kiyas)} kart adındaki ekle tutuyor`);
     return { hazir: false, neden: a.length ? `kartlardaki özel alanlarda firma adı doğrulanamadı (${a.join("; ")})` : "kartların özel kod alanları boş: firma hiçbir kartta yazmıyor" };
