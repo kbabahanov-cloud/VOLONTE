@@ -8,7 +8,7 @@ import { StokDO, CELAL_KODLAR as DEPO_CELAL } from "./stok.js";
 import { kitapSurumu, kuralSayisi, kitapBellegiSil, kuralMetni, isTablosu } from "./kitap.js";
 import { _durOnbellekSifirla } from "./durdurma.js";
 import { CALISAN_BOTLAR, ACIK_BOTLAR, STOK_BOTLARI, isKurali } from "./yeni-duzen.js";
-import { MAGAZA, STOK_KAYDI, NABIZ_KAYDI, ESKI_SN, YENILE_SN, CELAL_KODLAR, stokListesi, stokYazisi, veriBasligi, veriEski, samiZamanli } from "./sami-yeni.js";
+import { MAGAZA, STOK_KAYDI, NABIZ_KAYDI, KARTLAR_KAYDI, ESKI_SN, YENILE_SN, CELAL_KODLAR, stokListesi, stokYazisi, veriBasligi, veriEski, samiZamanli, kartKaydi } from "./sami-yeni.js";
 import giris from "./sami-yeni-giris.js";
 
 const kitap = readFileSync(new URL("../KURALLAR-PATRON.md", import.meta.url), "utf8");
@@ -122,11 +122,11 @@ test("TUR: Sami depoya TEK okuma yapar (sadece VOLONTE), listeyi ortak kayda yaz
     assert.equal(n.telegram, "kendi botu yok — Venom üzerinden"); assert.equal(n.yapayZeka, "yok (0 $)");
     const l = o.kv(STOK_KAYDI); assert.deepEqual([l.model, l.adet, l.veri.eski], [5, 238, true]);
     assert.deepEqual(o.yollar.filter((y) => y !== "/isd-yaz"), ["/magaza-liste"]); // depodan tek okuma; yazdığı tek şey defter satırı
-    assert.deepEqual([...new Set(o.yazilan)].sort(), [NABIZ_KAYDI, STOK_KAYDI].sort());
+    assert.deepEqual([...new Set(o.yazilan)].sort(), [KARTLAR_KAYDI, NABIZ_KAYDI, STOK_KAYDI].sort());
     assert.deepEqual((await o.defter()).filter((s) => s.startsWith("sami:")), [`sami: Stok okundu (VOLONTE, salt-okunur): 5 model, 238 adet — son veri 18.12.2026 14:58 (ESKİ VERİ) — neden: Patron: Sami sadece stok okur, listeyi Venom'a verir — kural 103 (kitap ${kitapSurumu(kitap)})`]);
     // ikinci tur: değişiklik yok → liste ve defter yeniden yazılmaz
     o.yazilan.length = 0; await samiZamanli(o.env, T0 + 600);
-    assert.ok(!o.yazilan.includes(STOK_KAYDI)); assert.equal((await o.defter()).filter((s) => s.startsWith("sami:")).length, 1);
+    assert.ok(!o.yazilan.includes(STOK_KAYDI)); assert.ok(!o.yazilan.includes(KARTLAR_KAYDI)); assert.equal((await o.defter()).filter((s) => s.startsWith("sami:")).length, 1);
     // köprü yeni veri getirirse liste yenilenir ve "taze" olur
     await o.iste("/yaz", { magaza: "VOLONTE", simdi: T0 + 900, urunler: [{ kod: "9334", ad: "9334", adet: 17, fiyat: 30 }] });
     const n2 = await samiZamanli(o.env, T0 + 1200); assert.deepEqual([n2.eski, n2.adet, n2.veri], [false, 236, "29.12.2026 16:15"]);
@@ -134,6 +134,26 @@ test("TUR: Sami depoya TEK okuma yapar (sadece VOLONTE), listeyi ortak kayda yaz
     assert.equal(dis, 0, "dışarıya çağrı yapıldı");
     assert.equal(o.sayim().n, once.n); // Sami hiçbir stok satırı eklemedi / silmedi
   } finally { globalThis.fetch = eskiFetch; }
+});
+
+test("STOK KARTI DÖKÜMÜ (Patron, 29 Aralık akşam): kart sayıları ve kart adındaki ekten firma dökümü stok kaydında; kartların TAMAMI (fiyatsız) ayrı kayıtta; toplamlar tutar", async () => {
+  const o = ortam({ kv: { "yk:liste": KEMAL } }); await veriYukle(o);
+  await samiZamanli(o.env, T0);
+  const l = o.kv(STOK_KAYDI), k = o.kv(KARTLAR_KAYDI);
+  assert.deepEqual(l.kart, { toplam: 6, mal: 5, sifir: 1, eksi: 0, malAdet: 238, eksiAdet: 0 });
+  assert.deepEqual(Object.fromEntries(l.firmalar.map((x) => [x.ek, [x.kart, x.model, x.adet]])), { M: [1, 1, 96], B: [1, 1, 91], "": [2, 2, 31], CELAL: [2, 1, 20] });
+  assert.deepEqual(l.kartFark, { kart: 0, model: 0, adet: 0 });
+  assert.equal(l.firmalar.reduce((t, x) => t + x.model, 0), l.model); assert.equal(l.firmalar.reduce((t, x) => t + x.adet, 0), l.adet);
+  // kartların tamamı: sıfır adetli kart da var; sadece VOLONTE; fiyat yok
+  assert.deepEqual(k.kartlar.map((x) => [x.kod, x.ad, x.adet, x.ek]), [["600", "600 M", 96, "M"], ["3537", "3537 B", 91, "B"], ["5068", "5068 CELAL", 0, "CELAL"], ["5079", "5079 CELAL", 20, "CELAL"], ["6404", "6404", 12, ""], ["9334", "9334", 19, ""]]);
+  assert.ok(!/fiyat|7777|BLACKROSE/.test(JSON.stringify(k))); assert.deepEqual(k.kart, l.kart); assert.equal(k.veri.son, VERI);
+  assert.deepEqual(k.kartlar.find((x) => x.kod === "3537"), { kod: "3537", ad: "3537 B", adet: 91, ek: "B", aile: "B", adKodFarkli: false, numarasiz: false, celal: false, bKart: true, ikiKart: false, guncel: VERI });
+  assert.match(stokYazisi(l), /\nStok kartı: 6 — 5 tanesinde mal var, 1 sıfır, 0 eksi\.\n/);
+  // malı olmayan bir kartın adı değişirse (stok aynı) kart kaydı yenilenir
+  await o.iste("/yaz", { magaza: "VOLONTE", simdi: T0 + 60, urunler: [{ kod: "5068", ad: "5068 CELAL X", adet: 0, fiyat: 30, celal: true }] });
+  o.yazilan.length = 0; await samiZamanli(o.env, T0 + 600);
+  assert.ok(o.yazilan.includes(KARTLAR_KAYDI)); assert.equal(o.kv(KARTLAR_KAYDI).kartlar.find((x) => x.kod === "5068").ek, "CELAL X");
+  assert.equal(kartKaydi({ magaza: "BLACKROSE", urunler: [{ kod: "1", ad: "1 B", adet: 3 }] }, T0).kartlar.length, 0, "başka mağazanın kartı dökülmez");
 });
 
 test("TUR: yeni düzen bağlı değilse iş yok; durdurulduysa okumaz; depo okunamazsa nabza yazar", async () => {

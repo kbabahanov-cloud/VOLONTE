@@ -6,11 +6,15 @@
 //  • Stok listesini ortak kayda yazar ("ysami:stok"); Venom oradan okur ve Patron'a götürür (Sami, Venom üzerinden çalışır).
 //  • Veri 2 saatten eskiyse liste "ESKİ VERİ" işaretiyle yazılır; kesin stok gibi gösterilmez (Patron, 29 Aralık 2026 akşam).
 //  • Eksik listesi, fabrika / repete, mutabakat, Celal işleri ve SOLD OUT KAPALIDIR: bu dosyada o işlerin kodu yoktur.
+//  • STOK KARTI DÖKÜMÜ (Patron, 29 Aralık 2026 akşam): kart sayıları (mal var / sıfır / eksi) ve kart adının sonundaki ekten "firma" dökümü
+//    stok kaydına; kartların tamamı (fiyatsız) ayrı kayda ("ysami:kartlar") yazılır. Hesap kart-dokum.js'tedir; tahmin ve birleştirme yoktur.
 import { duzenAcik, isKapisi, defterKural } from "./yeni-duzen.js";
 import { durdurulduMu } from "./durdurma.js";
+import { kartDokumu, DOKUM_SURUM } from "./kart-dokum.js";
+import { sha256 } from "./sha256.js";
 
 export const MAGAZA = "VOLONTE"; // sabit: Sami başka mağaza okumaz
-export const STOK_KAYDI = "ysami:stok", NABIZ_KAYDI = "ysami:nabiz";
+export const STOK_KAYDI = "ysami:stok", NABIZ_KAYDI = "ysami:nabiz", KARTLAR_KAYDI = "ysami:kartlar";
 export const ESKI_SN = 2 * 3600; // mağazadan 2 saattir veri gelmediyse liste "ESKİ VERİ"dir (Patron, 29 Aralık 2026 akşam)
 export const YENILE_SN = 30 * 60; // stok değişmediyse kayıt en çok 30 dakikada bir yenilenir (ortak kaydın günlük yazma sınırı)
 export const CANLI_BASI = Date.UTC(2026, 11, 29, 13, 53) / 1000; // mağaza köprüsünün kapısı açıldı (29.12.2026 16:53): bundan sonraki veri canlıdır
@@ -37,12 +41,20 @@ export function stokListesi(ham, simdi, kemal = null) {
     };
   }).sort((a, b) => b.adet - a.adet || a.kod.localeCompare(b.kod));
   const son = k && Number(k.son) > 0 ? Number(k.son) : 0, topla = (l) => l.reduce((s, m) => s + m.adet, 0), celal = modeller.filter((m) => m.celal);
+  const dk = kartDokumu(urunler);
   return {
+    kart: dk.kart, firmalar: dk.firmalar, kartFark: dk.fark, // stok kartı dökümü: sayılar + kart adındaki ek (kayıttaki yazılışıyla)
+    kartImza: sha256(DOKUM_SURUM + JSON.stringify(dk.kartlar.map((x) => [x.kod, x.ad, x.adet, x.celal, x.bKart, x.ikiKart]))).slice(0, 16),
     zaman: simdi, magaza: MAGAZA,
     veri: { son, degisim: (k && Number(k.degisim)) || 0, kart: (k && Number(k.adet)) || urunler.length, eski: !son || simdi - son > ESKI_SN, gun: son ? Math.max(0, Math.floor((simdi - son) / 86400)) : null },
     model: modeller.length, adet: topla(modeller), celal: { model: celal.length, adet: topla(celal) },
     ikiKart: modeller.filter((m) => m.ikiKart).map((m) => m.kod), modeller,
   };
+}
+// Kartların tamamı (fiyatsız): kod, kayıttaki ad, adet, ek, benzer yazılış anahtarı, köprünün işaretleri. Ayrı kayda yazılır (stok kaydı küçük kalsın).
+export function kartKaydi(ham, simdi) {
+  const k = (ham && ham.kopru) || null, urunler = ham && ham.magaza === MAGAZA && Array.isArray(ham.urunler) ? ham.urunler : [], dk = kartDokumu(urunler);
+  return { zaman: simdi, magaza: MAGAZA, veri: { son: k && Number(k.son) > 0 ? Number(k.son) : 0 }, kart: dk.kart, fark: dk.fark, kartlar: dk.kartlar.map(({ mal, eksi, ...x }) => x) };
 }
 // Verinin yaşı listenin okunduğu ana değil, BAKILDIĞI ana göre hesaplanır (simdi verilmezse kaydın yazıldığı an).
 export const veriEski = (l, simdi = null) => !l || !l.veri || !l.veri.son || (simdi == null ? Number(l.zaman) || 0 : simdi) - l.veri.son > ESKI_SN;
@@ -63,6 +75,7 @@ export function stokYazisi(l, { kod = null, simdi = null } = {}) {
   return [
     bas,
     `Stoğu olan: ${sayi(l.model)} model, ${sayi(l.adet)} adet (Celal: ${sayi(l.celal.model)} model, ${sayi(l.celal.adet)} adet).`,
+    l.kart ? `Stok kartı: ${sayi(l.kart.toplam)} — ${sayi(l.kart.mal)} tanesinde mal var, ${sayi(l.kart.sifir)} sıfır, ${sayi(l.kart.eksi)} eksi.` : "",
     "Renk ve beden Vegawin verisinde yok; sadece grup fotoğrafından bilinenler yazılı, bilinmeyen \"—\".",
     l.ikiKart.length ? `Aynı kodla iki kart: ${l.ikiKart.join(", ")}` : "",
     `\nkod | renkler | bedenler | adet\n${diger.map(satir).join("\n") || "(yok)"}`,
@@ -79,7 +92,7 @@ async function nabiz(env, simdi, v) {
   } catch { return v; }
 }
 // İçerik imzası: veri zamanı YOK (köprü 5 dakikada bir "çalışıyorum" der; her seferinde kayıt ve defter yazılmaz).
-const ozetImza = (l) => (l ? `${l.veri.degisim}|${l.model}|${l.adet}|${l.veri.eski ? 1 : 0}|${l.modeller.map((m) => `${m.kod}:${m.adet}:${m.renkler.join("/")}:${m.bedenler}:${m.celal ? 1 : 0}${m.bKart ? 1 : 0}${m.ikiKart ? 1 : 0}`).join(",")}` : "");
+const ozetImza = (l) => (l ? `${l.veri.degisim}|${l.model}|${l.adet}|${l.veri.eski ? 1 : 0}|${l.modeller.map((m) => `${m.kod}:${m.adet}:${m.renkler.join("/")}:${m.bedenler}:${m.celal ? 1 : 0}${m.bKart ? 1 : 0}${m.ikiKart ? 1 : 0}`).join(",")}|${l.kartImza || ""}` : "");
 
 // Zamanlı tur. Dönüş: nabız kaydı (yeni düzen bağlı değilse null — hiçbir iş yok).
 export async function samiZamanli(env, simdi = Math.floor(Date.now() / 1000)) {
@@ -87,11 +100,12 @@ export async function samiZamanli(env, simdi = Math.floor(Date.now() / 1000)) {
   if (await durdurulduMu(env, "sami")) return nabiz(env, simdi, { durum: "durduruldu" });
   const kapi = await isKapisi(env, "sami", "sami_stok_okuma", { simdi }); // OKUMADAN İŞ YOK (kural 106)
   if (!kapi.izin) return nabiz(env, simdi, { durum: "iş yok", neden: kapi.neden });
-  let l;
-  try { l = stokListesi(await depoOku(env), simdi, await kvOku(env, "yk:liste")); }
+  let l, ham;
+  try { ham = await depoOku(env); l = stokListesi(ham, simdi, await kvOku(env, "yk:liste")); }
   catch (e) { return nabiz(env, simdi, { durum: "okunamadı", kitap: kapi.surum, hata: String((e && e.message) || e).slice(0, 160) }); }
   const eski = await kvOku(env, STOK_KAYDI), degisti = ozetImza(eski) !== ozetImza(l);
   const yaz = degisti || !eski || !eski.veri || l.veri.son - (Number(eski.veri.son) || 0) >= YENILE_SN;
+  if (degisti || !eski) await env.KAYIT.put(KARTLAR_KAYDI, JSON.stringify(kartKaydi(ham, simdi))); // kartların tamamı: sadece bir kart değişince
   if (yaz) await env.KAYIT.put(STOK_KAYDI, JSON.stringify(l));
   else l = eski; // kayıttaki liste geçerli (stok aynı); nabız kayıttakini anlatır
   if (degisti) {

@@ -15,7 +15,7 @@ import { altYaziGrup, kanalDugmeleri, yaziOzeti } from "./kanal-yazi.js";
 import { siteKaydi, siteYaziOzeti } from "./site-yazi.js";
 import { yeniKemalZamanli, ykYaz } from "./kemal-yeni.js";
 import { pelinIsleri } from "./pelin-uretim.js";
-import { yeniVenomZamanli, venomIsKapisiYeni, yvOku, yvYaz, tg as venomTg, tgDosya as venomTgDosya, MODEL, CEKIRDEK, ARACLAR, temizle, YENI_DUZEN_BASI, STOK_SORUSU } from "./venom-yeni.js";
+import { yeniVenomZamanli, venomIsKapisiYeni, yvOku, yvYaz, tg as venomTg, tgDosya as venomTgDosya, MODEL, CEKIRDEK, ARACLAR, temizle, YENI_DUZEN_BASI, STOK_SORUSU, DOKUM_ISTEK } from "./venom-yeni.js";
 import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokListesi, stokYazisi, CANLI_BASI } from "./sami-yeni.js";
 import { KAPI_KV } from "./kopru-kapi.js";
 
@@ -1465,6 +1465,40 @@ test("PELİN AKIŞI UÇTAN UCA (Patron, 29 Aralık sabah): askı fotoğrafı →
   assert.ok((await o.defter()).some((x) => x.startsWith("6403 kanal paylaşımı kapıdan geçti (Kemal → t.me/volonte_official) — neden: Patron Pelin'in önizlemesini onayladı (kaynak: Pelin'in onaylı çekimi)")));
   assert.equal((await yvOku(o.env, "yv:kartlar"))["6403"].pelin, `6403:${oz2}`);
   assert.equal(fal.post.length, 4, "akış boyunca fazladan üretim isteği gitti");
+});
+
+test("STOK KARTI DÖKÜMÜ (Patron, 29 Aralık akşam): istek başına TEK kısa mesaj; sayılar Sami'nin kaydından; yapay zekâ yok; Sami'nin dökümü yoksa beklenir", async () => {
+  const o = ortam();
+  await o.kur();
+  const SON = CANLI_BASI + 5700, urunler = [{ kod: "600", ad: "600 M", adet: 96 }, { kod: "5079", ad: "5079 CELAL", adet: 20, tedarikci: "CELAL" }, { kod: "5068", ad: "5068 CELAL", adet: 0, tedarikci: "CELAL" }, { kod: "6431", ad: "6431", adet: 12 }];
+  const l = stokListesi({ magaza: "VOLONTE", kopru: { son: SON, degisim: SON, adet: 4 }, urunler }, SON + 120, null);
+  const haber = () => gidenler(o.g, PATRON.id).map((m) => m.text).filter((x) => /^Stok kartı dökümü/.test(x));
+  // istek yokken mesaj yok
+  await o.env.KAYIT.put(STOK_KAYDI, JSON.stringify(l)); await o.tur(SON + 200);
+  assert.deepEqual(haber(), []);
+  // Sami'nin kaydında döküm yoksa (eski kayıt) beklenir
+  const { kart, firmalar, ...eskiKayit } = l;
+  await o.env.KAYIT.put(STOK_KAYDI, JSON.stringify(eskiKayit));
+  await o.env.KAYIT.put(DOKUM_ISTEK, JSON.stringify({ kimlik: "d1", foto: { hazir: 1, arsiv: 0, pelin: 1, bende: 0, yok: 1 }, stoktaYok: 2 }));
+  await o.tur(SON + 300); assert.deepEqual(haber(), []);
+  // döküm hazır: tek mesaj
+  await o.env.KAYIT.put(STOK_KAYDI, JSON.stringify(l)); await o.tur(SON + 400);
+  assert.equal(haber().length, 1);
+  assert.deepEqual(haber()[0].split("\n"), [
+    "Stok kartı dökümü — VOLONTE (Sami, salt-okunur). Veri: 29.12.2026 18:28.",
+    "Kart: 4 — 3 tanesinde mal var (128 adet), 1 sıfır, 0 eksi.",
+    "Firmalar (kart adının sonundaki ek, kayıttaki yazılışıyla; malı olanlar):",
+    "• M: 1 kart, 1 model, 96 adet", "• CELAL: 2 kart, 1 model, 20 adet", "• firması belli değil (eki yok): 1 kart, 1 model, 12 adet",
+    "Fotoğraf: 1 model hazır, 2 değil (arşivde iyi fotoğrafı var, onayını bekliyor 0 · Pelin yenileyecek 1 · sende 0 · fotoğrafı yok 1). Listelerindeki 2 kod stokta yok.",
+    "Toplamlar tutuyor.", "Ayrıntı gizli resimli listede.",
+  ]);
+  assert.equal(o.claude.length, 0);
+  assert.ok((await o.defter()).some((x) => x.startsWith("Stok kartı dökümü Patron'a yazıldı (4 kart, 3 model, 128 adet)") && /kural 110/.test(x)));
+  // aynı istek ikinci kez yazılmaz; yeni istek (yeni kimlik) yeni tek mesaj
+  await o.tur(SON + 500); await o.tur(SON + 900); assert.equal(haber().length, 1);
+  await o.env.KAYIT.put(DOKUM_ISTEK, JSON.stringify({ kimlik: "d2", foto: { hazir: 1, arsiv: 0, pelin: 0, bende: 0, yok: 1 } }));
+  await o.tur(SON + 1000); assert.equal(haber().length, 2); assert.match(haber()[1], /FARK VAR: fotoğraf sayımı 2 model üzerinden yapıldı, stokta şimdi 3 model var\./);
+  await o.tur(SON + 1100); assert.equal(haber().length, 2);
 });
 
 test("MAĞAZA KÖPRÜSÜ HABERLERİ (Patron, 29 Aralık akşam): ilk canlı veride TEK mesaj (yapay zekâsız); mağaza açıkken 2 saat veri yoksa günde en fazla bir kez haber", async () => {

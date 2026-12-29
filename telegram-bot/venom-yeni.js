@@ -15,6 +15,7 @@
 //  • Telegram'ı kendisi yoklar (getUpdates); dışarıya açık adresi yoktur. Hedef SADECE tanınan Patron hesaplarıdır (en fazla 2).
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır (ortak depoda durur).
 import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR, CALISAN_BOTLAR, EMIR_ISLERI, emirKurali, emirOku, emirGecerli, emirYedek, emirKapsar } from "./yeni-duzen.js";
+import { kartDokumYazisi } from "./kart-dokum.js";
 import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokYazisi, tarihSaat as stokTarihi, sayi as stokSayisi, CANLI_BASI, ESKI_SN as STOK_ESKI_SN } from "./sami-yeni.js";
 import { bugunSessizlik } from "./magaza-saat.js";
 import { KAPI_KV } from "./kopru-kapi.js";
@@ -435,6 +436,25 @@ async function samiStokYazisi(c, kod = null) {
 //  (1) Köprü kapısı açıldıktan sonra ilk canlı veri gelince Patron'a TEK mesaj: "Canlı stok geldi: tarih-saat, X model, Y adet".
 //  (2) Mağaza açıkken (hafta içi 09–20) bilgisayardan 2 saattir veri yoksa günde en fazla BİR kez haber verilir.
 // Kapının reddettiği gönderim varsa (bozuk / yarım veri eski kaydın üstüne yazılmaz) sebep aynı tek mesajda söylenir.
+// STOK KARTI DÖKÜMÜ (Patron, 29 Aralık 2026 akşam): "Venom bana tek kısa mesaj atsın: kaç stok kartı, hangi firmalar, firma başına model ve
+// adet, kaç modelin fotoğrafı hazır, kaçının değil." Yapay zekâ yok (0 $). Kart ve firma sayıları Sami'nin kaydından AYNEN gelir; fotoğraf
+// sayımı oturumda (yapay zekâsız) yapılıp "yv:dokumIstek" kaydına yazılır. Her istek (kimlik) için TEK mesaj. Toplamlar tutmuyorsa fark yazılır.
+export const DOKUM_ISTEK = "yv:dokumIstek";
+async function kartDokumHaberi(c) {
+  const an = c.an();
+  if (c.d.dokumBak && an - c.d.dokumBak < 60 && an >= c.d.dokumBak) return;
+  c.d.dokumBak = an; c.degisti = true;
+  if (!patronlar(c).length) return;
+  const istek = await kvOku(c.env, DOKUM_ISTEK, null);
+  if (!istek || !istek.kimlik || c.d.dokum === String(istek.kimlik)) return;
+  const l = await kvOku(c.env, STOK_KAYDI, null);
+  if (!l || !l.kart || !Array.isArray(l.firmalar)) return; // Sami'nin kart dökümü henüz yok: beklenir
+  const kapi = await isKapisi(c.env, "venom", "sorun_arastirma", { simdi: an });
+  if (kapi.izin && (await patronaYaz(c, kartDokumYazisi(l, istek, an)))) {
+    c.d.dokum = String(istek.kimlik);
+    await defterKural(c.env, "venom", `Stok kartı dökümü Patron'a yazıldı (${stokSayisi(l.kart.toplam)} kart, ${stokSayisi(l.model)} model, ${stokSayisi(l.adet)} adet)`, { neden: "Patron: stok kartı dökümü tek kısa mesaj; sayılar Sami'nin kaydından", kapi });
+  }
+}
 const MAGAZA_REDDI = /veri|kart|biçim|adet|ürün|stoğun|kod|ikinci anahtar|eski anahtar/;
 async function stokHaberi(c) {
   const an = c.an(), ara = c.d.canliStok ? 600 : 60;
@@ -1090,7 +1110,7 @@ async function tur(env, an, kapi, kitap, yoklamaSn) {
     await yaz(c, d.islenen.chat, "Son mesajına cevap veremedim (teknik hata, kayda geçti). Bir kez daha yaz.");
     d.islenen = null; c.degisti = true; await kaydet();
   }
-  const adimlar = [["onay kartları", () => onayKartlari(c)], ["Pelin kartları", () => pelinKartlari(c)], ["sorunlar", () => sorunKuyrugu(c)], ["harcama", () => harcamaBekcisi(c)], ["mağaza stoğu", () => stokHaberi(c)], ["sabah raporu", () => sabahRaporu(c)], ["deneme", () => denemeSorusu(c)]];
+  const adimlar = [["onay kartları", () => onayKartlari(c)], ["Pelin kartları", () => pelinKartlari(c)], ["sorunlar", () => sorunKuyrugu(c)], ["harcama", () => harcamaBekcisi(c)], ["mağaza stoğu", () => stokHaberi(c)], ["stok kartı dökümü", () => kartDokumHaberi(c)], ["sabah raporu", () => sabahRaporu(c)], ["deneme", () => denemeSorusu(c)]];
   for (const [ad, adim] of adimlar) { try { await adim(); } catch (e) { c.hata = `${ad}: ${hataYazisi(e)}`; } }
   await kaydet();
   const bitis = Date.now() + Math.max(0, yoklamaSn) * 1000;
