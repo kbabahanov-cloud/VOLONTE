@@ -349,6 +349,22 @@ export function geceModu(ayar, simdi) {
   if (!g || !(Number(g.bas) <= simdi) || !(Number(g.bitis) > simdi) || Number(g.bitis) - Number(g.bas) > 16 * 3600) return null;
   return { bas: Number(g.bas), bitis: Number(g.bitis), aralikSn: Math.max(60, Number(g.aralikSn) || 180), sessiz: g.sessiz !== false, tavanUsd: Math.max(0, Number(g.tavanUsd) || 0), bazUsd: Math.max(0, Number(g.bazUsd) || 0) };
 }
+// ÖZEL LİSTE (Patron, 29 Aralık sabah): Patron'un seçtiği modeller için ortak ayarda "ozel" kaydı { kodlar, bas, bitis, aralikSn, sessiz }.
+// SADECE listedeki kodlar için saat / günlük sayı / 60 dakika kuralı uygulanmaz: onaylanan model hemen çıkar, iki paylaşım arası aralikSn (3 dk),
+// bildirim sessiz. Listede olmayan model için kural 116 aynen geçerlidir ("bitince normal düzene dön": liste bitince kendiliğinden biter).
+// 3 günden uzun ya da süresi geçmiş kayıt sayılmaz. Dönüş geceModu ile aynı biçimdedir (ozel: true).
+export function ozelModu(ayar, simdi, kod) {
+  const o = ayar && ayar.ozel;
+  if (!o || !Array.isArray(o.kodlar) || !o.kodlar.map(String).includes(String(kod)) || !(Number(o.bas) <= simdi) || !(Number(o.bitis) > simdi) || Number(o.bitis) - Number(o.bas) > 3 * 86400) return null;
+  return { ozel: true, bas: Number(o.bas), bitis: Number(o.bitis), aralikSn: Math.max(60, Number(o.aralikSn) || 180), sessiz: o.sessiz !== false, tavanUsd: 0, bazUsd: 0 };
+}
+// ONAY KARTI KİME GİDER (Patron, 29 Aralık sabah): "iki" → özel listedeki model: kart iki tanınan hesaba da gider, birinden basılan onay yeter;
+// "patron" → ortak ayarda kart.patron listesindeki model: kart sadece Patron'un hesabına gider; "magaza" → olağan düzen (Kamil'in kullandığı hesap).
+export function kartHedefi(ayar, simdi, kod) {
+  if (ozelModu(ayar, simdi, kod)) return "iki";
+  const k = ayar && ayar.kart;
+  return k && Array.isArray(k.patron) && k.patron.map(String).includes(String(kod)) ? "patron" : "magaza";
+}
 // Harcamanın yazıldığı gün: gece modunda gece yarısından sonraki harcama gecenin BAŞLADIĞI güne yazılır (ertesi günün 3 $'ına karışmaz).
 export const hesapAni = (simdi, gece) => (gece && istGun(simdi) !== istGun(gece.bas) ? gece.bas : simdi);
 // Şimdi paylaşılabilir mi: { izin: true } ya da { izin: false, neden }. hedef: günlük model sayısı (1–12; varsayılan 5).
@@ -363,5 +379,5 @@ export function paylasimZamani({ simdi, bugun = 0, sonPaylasim = 0, hedef = GUNL
   if (sonPaylasim && simdi - sonPaylasim < ARALIK_DK * 60) return { izin: false, neden: `son paylaşımdan beri ${ARALIK_DK} dakika geçmedi` };
   return { izin: true };
 }
-// Bugün NORMAL düzende yapılan paylaşım sayısı (kural 116 sayımı): gece modunda yapılanlar (gece: true) sayılmaz.
-export const bugunNormal = (paylasimlar, simdi) => (paylasimlar || []).filter((p) => !p.gece && istGun(p.zaman) === istGun(simdi)).length;
+// Bugün NORMAL düzende yapılan paylaşım sayısı (kural 116 sayımı): gece modunda (gece: true) ve özel listeden (ozel: true) yapılanlar sayılmaz.
+export const bugunNormal = (paylasimlar, simdi) => (paylasimlar || []).filter((p) => !p.gece && !p.ozel && istGun(p.zaman) === istGun(simdi)).length;

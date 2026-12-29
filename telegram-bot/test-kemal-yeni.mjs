@@ -9,7 +9,8 @@ import { StokDO } from "./stok.js";
 import { kitapSurumu, kuralSayisi, kitapBellegiSil } from "./kitap.js";
 import { _durOnbellekSifirla } from "./durdurma.js";
 import { yeniKemalZamanli, ykOku, ykYaz, tg } from "./kemal-yeni.js";
-import { yaziOzeti, htmlDuz } from "./kanal-yazi.js";
+import { yaziOzeti, htmlDuz, ozelModu, kartHedefi, bugunNormal } from "./kanal-yazi.js";
+import { emirGecerli, emirKapsar, emirYedek } from "./yeni-duzen.js";
 import worker from "./worker.js";
 
 const kitap = readFileSync(new URL("../KURALLAR-PATRON.md", import.meta.url), "utf8");
@@ -1092,4 +1093,47 @@ test("MODEL LİSTESİ (Patron, 29 Aralık gece): Kemal modellerin grup / kanal m
   await t.tur(T0 + 3700); // 60 dk geçti: 3702 de çıktı; liste yenilendi
   const l2 = JSON.parse(t.depo.get("yk:liste"));
   assert.equal(l2.zaman, T0 + 3700); assert.ok(l2.modeller["3702"].son > 0); assert.equal(l2.modeller["3702"].kanalMesaj.length, 1);
+});
+
+test("PATRON'UN RENK DÜZELTMESİ (29 Aralık sabah — \"bordosu ve siyahı var: iki renk birlikte yazılsın\"): renk satırı Patron'un renkleriyle yeniden kurulur; fotoğraf okutulmaz, cümle aynı kalır; eski onay düşer; tanınmayan renk yazılmaz; paylaşılmış modele dokunulmaz", async () => {
+  const t = ortam({ venom: venomOlur, kv: SITE_KANAL });
+  await t.kur();
+  t.foto(KAMIL, "Code : 5076 / Size 44-46-48-50", { foto: "FA", date: T0 - 90 }); t.foto(KAMIL, "Code : 5077 / Size 38-40", { foto: "FB", date: T0 - 80 });
+  await t.tur(T0);
+  const m0 = await t.model("5076"), ai0 = t.aiIstek.length;
+  assert.equal(m0.yazi, YAZI_AI("5076", "44-46-48-50")); // fotoğraftan okunan renk: Ivory
+  await t.onayla(T0 + 5); // eski onay (renk düzeltmesinden önce)
+  await t.env.KAYIT.put("duzen:kanal", JSON.stringify({ acik: false, site: true, renk: { 5076: ["bordo", "siyah"], 5077: ["bordo", "gökkuşağı"], 9999: ["siyah"] } }));
+  let r = await t.tur(T0 + 60);
+  const m1 = await t.model("5076"), idx = await ykOku(t.env, "yk:modeller");
+  assert.equal(m1.yazi, YAZI_AI("5076", "44-46-48-50", CUMLE, "Burgundy &amp; Black · Bordeaux &amp; Noir"), "iki renk tek satırda; cümle ve parça adı aynı");
+  assert.deepEqual(m1.renkler, ["bordo", "siyah"]); assert.equal(idx["5076"].y, yaziOzeti(m1.yazi)); assert.equal(idx["5076"].t, 3);
+  assert.equal(t.aiIstek.length, ai0, "fotoğraf yeniden okutulmaz, yapay zekâ çağrılmaz");
+  assert.notEqual((await ykOku(t.env, "yv:kartlar"))["5076"].ozet, idx["5076"].y, "yazı değişti: eski onay bu yazı için sayılmaz (yeni kart gider)");
+  assert.equal((await t.model("5077")).yazi, YAZI_AI("5077", "38-40", HAVUZ[1]), "tanınmayan renk: yazı değişmez (uydurulmaz)"); assert.match(r.hata, /5077: Patron'un yazdığı renk tanınmadı/);
+  assert.ok((await t.defter()).some((x) => /^5076 renk satırı Patron'un yazdığı renklerle yeniden kuruldu: bordo, siyah \(fotoğraf okutulmadı, cümle aynı\) — neden: Patron: renkler tek paylaşımda birlikte yazılsın — kural 113, 114, 116, 117, 125/.test(x)));
+  const n = (await t.defter()).length;
+  await t.tur(T0 + 120);
+  assert.equal((await t.defter()).filter((x) => /5076 renk satırı/.test(x)).length, 1, "aynı düzeltme ikinci kez yazılmaz"); assert.ok((await t.defter()).length >= n);
+  // paylaşılmış modele dokunulmaz
+  const idx2 = await ykOku(t.env, "yk:modeller"); idx2["5076"].son = T0 + 130; await ykYaz(t.env, "yk:modeller", idx2);
+  await t.env.KAYIT.put("duzen:kanal", JSON.stringify({ acik: false, site: true, renk: { 5076: ["kırmızı"] } }));
+  await t.tur(T0 + 180);
+  assert.equal((await t.model("5076")).yazi, m1.yazi);
+});
+
+test("ÖZEL LİSTE ve PATRON EMRİ (29 Aralık sabah) — kurallar: özel düzen sadece listedeki kod ve süresi içinde; kart hedefi; emir sadece saydığı iş + kod + süre (en çok 24 saat) ve kendisinden ÖNCEKİ paylaşım için geçerli", () => {
+  const ayar = { ozel: { kodlar: ["5079", 5076], bas: T0, bitis: T0 + 86400, aralikSn: 180, sessiz: true }, kart: { patron: ["6424"] } };
+  assert.deepEqual(ozelModu(ayar, T0 + 10, "5076"), { ozel: true, bas: T0, bitis: T0 + 86400, aralikSn: 180, sessiz: true, tavanUsd: 0, bazUsd: 0 });
+  for (const [a, simdi, kod] of [[ayar, T0 + 10, "5068"], [ayar, T0 - 1, "5079"], [ayar, T0 + 86400, "5079"], [{ ozel: { ...ayar.ozel, bitis: T0 + 4 * 86400 } }, T0 + 10, "5079"], [{ ozel: { ...ayar.ozel, kodlar: "5079" } }, T0 + 10, "5079"], [null, T0, "5079"], [{}, T0, "5079"]]) assert.equal(ozelModu(a, simdi, kod), null, JSON.stringify([a, simdi - T0, kod]));
+  assert.equal(ozelModu({ ozel: { ...ayar.ozel, aralikSn: 5 } }, T0 + 10, "5079").aralikSn, 60, "ara 1 dakikadan kısa olamaz");
+  assert.deepEqual(["5079", "6424", "5068"].map((k) => kartHedefi(ayar, T0 + 10, k)), ["iki", "patron", "magaza"]);
+  assert.equal(kartHedefi(ayar, T0 + 86400, "5079"), "magaza", "özel liste bitince kart olağan hesaba gider");
+  assert.equal(bugunNormal([{ kod: "1", zaman: T0 }, { kod: "2", zaman: T0 + 60, ozel: true }, { kod: "3", zaman: T0 + 120, gece: true }], T0 + 200), 1, "özel listeden çıkan paylaşım günün 4–5'ine sayılmaz");
+  const e = { is: ["paylasim_silme"], kodlar: ["5068"], metin: "Patron 29.12", zaman: T0, bitis: T0 + 7200, yedek: "yedek:2026-12-29-sabah:" };
+  assert.equal(emirGecerli(e, "paylasim_silme", "5068", T0 + 10), true); assert.equal(emirGecerli(e, "paylasim_silme", null, T0 + 10), true);
+  for (const [emir, is, kod, simdi] of [[e, "paylasim_silme", "5069", T0 + 10], [e, "siteden_kaldirma", "5068", T0 + 10], [e, "model_silme", "5068", T0 + 10], [e, "sold_out", "5068", T0 + 10], [e, "paylasim_silme", "5068", T0 + 7200], [e, "paylasim_silme", "5068", T0 - 1],
+    [{ ...e, bitis: T0 + 86401 }, "paylasim_silme", "5068", T0 + 10], [{ ...e, metin: " " }, "paylasim_silme", "5068", T0 + 10], [{ ...e, kodlar: "5068" }, "paylasim_silme", "5068", T0 + 10], [{ ...e, is: ["model_silme"] }, "model_silme", "5068", T0 + 10], [null, "paylasim_silme", "5068", T0 + 10]]) assert.equal(emirGecerli(emir, is, kod, simdi), false, JSON.stringify([emir, is, kod, simdi - T0]));
+  assert.deepEqual([emirKapsar(e, T0 - 1), emirKapsar(e, T0), emirKapsar(e, T0 + 1), emirKapsar(e, 0)], [true, false, false, false]);
+  assert.deepEqual([emirYedek(e), emirYedek({ ...e, yedek: "kayit:" }), emirYedek({ ...e, yedek: "yedek:a b:" }), emirYedek({})], ["yedek:2026-12-29-sabah:", null, null, null]);
 });

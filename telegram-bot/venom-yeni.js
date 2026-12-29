@@ -14,10 +14,10 @@
 //  • Eski düzenin HİÇBİR işi (fabrika, repete, eksik listesi, SOLD OUT, silme, eski kanal, eski kişiler) bu dosyada yoktur.
 //  • Telegram'ı kendisi yoklar (getUpdates); dışarıya açık adresi yoktur. Hedef SADECE tanınan Patron hesaplarıdır (en fazla 2).
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır (ortak depoda durur).
-import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR, CALISAN_BOTLAR } from "./yeni-duzen.js";
+import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR, CALISAN_BOTLAR, EMIR_ISLERI, emirKurali, emirOku, emirGecerli, emirYedek, emirKapsar } from "./yeni-duzen.js";
 import { KARARLAR, ASKI_REHBERI, KAYNAK_ACILARI, KAYNAK_EN_AZ_KENAR, KAYNAK_EN_COK_BAYT, kaynakYazisi, kaynakEkle, kaynakDurumu, kaynakTamam, kaynakOzeti } from "./pelin-yeni.js";
 import { kitapKesin, derslerOku } from "./kitap.js";
-import { kanalLint, dugmeDenetimi, kanalDugmeleri, albumNotu, modelYazisi, yaziOzeti, paylasimZamani, bugunNormal, geceModu, paylasimKilidi, istGun, istSaat, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
+import { kanalLint, dugmeDenetimi, kanalDugmeleri, albumNotu, modelYazisi, yaziOzeti, paylasimZamani, bugunNormal, geceModu, ozelModu, kartHedefi, paylasimKilidi, istGun, istSaat, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
 import { butceDurumu, bakiyeHatasi, bakiyeKaydi } from "./butce.js";
 import { siteKaydi, siteSorunlari, siteYaziOzeti } from "./site-yazi.js";
 import { durdurulduMu } from "./durdurma.js";
@@ -56,6 +56,8 @@ export async function venomIsKapisiYeni(env, g = {}, simdi = Math.floor(Date.now
   if (!duzenAcik(env)) return yok("eski düzen: Venom kapısı kapalı");
   if (await durdurulduMu(env, "venom")) return yok("Venom durduruldu");
   const bot = String(g.bot || ""), is = String(g.is || ""), kod = g.kod ? String(g.kod).replace(/\D/g, "") : null;
+  // Silme / siteden kaldırma: Patron'un bu iş ve bu model için GEÇERLİ yazılı emri varsa emir denetimine girer; yoksa aşağıdaki olağan yoldan "kapalı iş" diye reddedilir.
+  if (EMIR_ISLERI.has(is) && emirGecerli(await emirOku(env), is, kod, simdi)) return emirDenetimi(env, g, bot, is, kod, simdi);
   let k;
   try { k = await isKurali(env, bot, is, simdi); } catch (e) { return yok(`kitap okunamadı: ${String((e && e.message) || e).slice(0, 80)}`); }
   if (!k.izin) return { izin: false, kitap: k.surum || null, neden: k.neden, sorunlar: [k.neden] };
@@ -80,6 +82,40 @@ export async function venomIsKapisiYeni(env, g = {}, simdi = Math.floor(Date.now
   }
   return { izin: true, kitap: k.surum, neden: "kurala uyuyor", sorunlar: [], an: simdi }; // an: Venom'un saati — Kemal paylaşımı BU saatle kaydeder (iki ayrı saat olmasın; ders 95)
 }
+// PATRON'UN YAZILI EMRİYLE SİLME / SİTEDEN KALDIRMA (29 Aralık sabah — kural 6, 104, 109). İş tablosunda bu işler KAPALI durur; Venom
+// emri ("duzen:emir") ve kitabı KENDİSİ okur. Geçirmesi için: emir geçerli ve bu modeli sayıyor; kanalda silinecek mesajlar modelin KENDİ
+// kayıtlı paylaşım mesajları (başka mesaj silinemez); paylaşım emirden ÖNCE çıkmış; modelin yedeği ortak kayıtta duruyor.
+async function emirDenetimi(env, g, bot, is, kod, simdi) {
+  let k;
+  try { k = await emirKurali(env, bot, is, kod, simdi); } catch (e) { return { izin: false, kitap: null, neden: `kitap okunamadı: ${String((e && e.message) || e).slice(0, 80)}`, sorunlar: [] }; }
+  if (!k.izin) return { izin: false, kitap: k.surum || null, neden: k.neden, sorunlar: [k.neden] };
+  const s = [], emir = await emirOku(env), yedek = emirYedek(emir);
+  if (!/^\d{3,6}$/.test(kod || "")) s.push("model kodu yok (kural 114)");
+  if (!yedek) s.push("emirde yedek adı yok — yedeksiz silinmez (kural 6)");
+  const m = kod ? await yvOku(env, `yk:m:${kod}`, null) : null, idx = (await yvOku(env, "yk:modeller", {})) || {};
+  if (!s.length && (!m || !idx[kod])) s.push("model kaydı yok");
+  if (!s.length && is === "paylasim_silme") {
+    if (bot !== "kemal") s.push("kanal paylaşımını sadece Kemal siler");
+    if (g.hedef !== KANAL_ADRESI) s.push(`hedef ${KANAL_ADRESI} değil (kural 113)`);
+    if (!emirKapsar(emir, idx[kod].son)) s.push("bu paylaşım kanalda yok ya da emirden sonra çıkmış — emir sadece önceki paylaşımı kapsar");
+    const kayitli = new Set([...(m.kanalMesaj || []), ...(m.dugme && m.dugme.mesaj ? [m.dugme.mesaj] : [])].map(Number)), istenen = [].concat(g.mesajlar || []).map(Number);
+    if (!istenen.length || istenen.some((x) => !kayitli.has(x))) s.push("silinecek mesajlar modelin kayıtlı paylaşım mesajları değil — başka mesaj silinmez");
+    const y = yedek ? await kvOku(env, `${yedek}model:${kod}`, null) : null;
+    if (!y || !y.model || String(y.model.kod) !== kod) s.push("modelin yedeği alınmamış — yedeksiz silinmez (kural 6)");
+  } else if (!s.length) {
+    if (bot !== "selin") s.push("siteden kaldırmayı sadece Selin yapar");
+    if (idx[kod].son) s.push("model kanalda duruyor — önce kanal paylaşımı kaldırılır");
+    if (!idx[kod].kal) s.push("model kanaldan emirle kaldırılmamış — siteden de kaldırılmaz");
+  }
+  const ne = is === "paylasim_silme" ? "kanal paylaşımının silinmesi" : "siteden kaldırılması";
+  if (s.length) {
+    await defterKural(env, "venom", `${bot} — ${kod ? `${kod} ` : ""}${ne} DURDURULDU: ${s[0]}`, { kod, neden: "emre ya da kayda uymuyor", kapi: k });
+    await depoIste(env, "/kuyruk-ekle", { ad: "venomSorun", kayit: { tur: "venom_red", bot, anahtar: `red:${bot}:${is}:${kod || "-"}:${s[0]}`.slice(0, 120), konu: `${bot}: ${kod ? `${kod} ` : ""}${ne} Venom kapısında durdu — ${s[0]}`.slice(0, 200), ayrinti: s.slice(0, 5).join("; ").slice(0, 600), kod, zaman: simdi } }).catch(() => null);
+    return { izin: false, kitap: k.surum, neden: s[0], sorunlar: s };
+  }
+  await defterKural(env, "venom", `${kod} ${ne} kapıdan geçti (${bot === "kemal" ? `Kemal → ${KANAL_ADRESI}` : "Selin → site"})`, { kod, neden: `Patron'un yazılı emri: ${String(emir.metin).slice(0, 40)}`, kapi: k });
+  return { izin: true, kitap: k.surum, neden: "Patron'un yazılı emri", sorunlar: [], an: simdi };
+}
 // Kanal paylaşımı denetimi (kural 109, 113, 114, 116, 117, 125). Kemal'in SÖYLEDİĞİNE değil, ortak depodaki KAYDA bakar:
 // model gruptan mı geldi, alt yazı o kayıttan çıkan yazıyla aynı mı, KAMİL BU YAZIYI ONAYLADI MI, daha önce paylaşıldı mı, saat / sıra.
 // Bu gece düzeni (geceModu) geçerliyken saat / günlük sayı / 60 dakika yerine 3 dakikalık ara aranır; süresi dolunca kural 116 aynen döner.
@@ -88,7 +124,7 @@ async function kanalDenetimi(env, g, kod, simdi) {
   if (!/^\d{3,6}$/.test(kod || "")) return ["model kodu yok (kural 114)"];
   if (g.hedef !== KANAL_ADRESI) s.push(`hedef ${KANAL_ADRESI} değil (kural 113)`);
   if (g.kaynak !== "grup") s.push("kaynak fotoğraf grubu değil (kural 114)");
-  const kanal = await kvOku(env, "duzen:kanal", null), gece = geceModu(kanal, simdi);
+  const kanal = await kvOku(env, "duzen:kanal", null), gece = geceModu(kanal, simdi) || ozelModu(kanal, simdi, kod); // özel liste: Patron'un seçtiği model hemen, kısa arayla
   const kilit = paylasimKilidi(kanal);
   if (!(kanal && kanal.acik === true)) s.push("kanal kapalı — Patron açmadı");
   if (kilit.dur) s.push("paylaşım durduruldu — Patron \"paylaşım başlasın\" demedi");
@@ -631,7 +667,7 @@ async function onayKartlari(c) {
   const env = c.env, an = c.an();
   const idx = (await yvOku(env, "yk:modeller", {})) || {};
   // PAYLAŞIM KİLİDİ (Patron, 29 Aralık gece): durdurulmuşken onay kartı GİTMEZ; beklemeye alınan modele kart gitmez; durdurmadan önceki kart sayılmaz.
-  const kilit = paylasimKilidi(await kvOku(env, "duzen:kanal", null));
+  const ayar = await kvOku(env, "duzen:kanal", null), kilit = paylasimKilidi(ayar);
   if (kilit.dur) return;
   const aday = Object.keys(idx).filter((k) => idx[k].y && !idx[k].son && !idx[k].kme && !kilit.beklet.has(k)); // kme: modele yeni fotoğraf eklendi, Kemal kart medyasını bırakıyor
   if (!aday.length) return;
@@ -639,18 +675,48 @@ async function onayKartlari(c) {
   const guncel = (k) => Boolean(kartlar[k] && kartlar[k].ozet === idx[k].y && (kartlar[k].zaman || 0) >= Math.max(idx[k].g || 0, kilit.onayBasi)); // yazı değiştiyse / model yeniden atıldıysa / paylaşım durdurulduysa eski kart sayılmaz
   const ayniyle = (k) => guncel(k) && kartlar[k].durum === "yeni" && idx[k].yr === idx[k].y; // Kemal yeni cümle yazamadı: kart aynı yazıyla yeniden gider
   const sira = aday.filter((k) => (!guncel(k) || ayniyle(k)) && !(kartlar[k] && kartlar[k].hataOzet === idx[k].y && an - kartlar[k].hata < 300 && an >= kartlar[k].hata)).sort((a, b) => idx[a].geldi - idx[b].geldi || a.localeCompare(b));
-  if (!sira.length) return;
+  // İki hesaba giden kartın bir kopyası gidemediyse (kalan) sonraki turlarda yeniden denenir (en çok 3 kez); kart o arada geçerlidir.
+  const eksik = aday.filter((k) => guncel(k) && kartlar[k].durum === "soruldu" && (kartlar[k].kalan || []).length && (kartlar[k].kalanDeneme || 0) < 3);
+  if (!sira.length && !eksik.length) return;
   const kapi = await isKapisi(env, "venom", "onay_karti", { simdi: an });
   if (!kapi.izin) return;
-  const kk = (await yvOku(env, "yk:kimlik", null)) || {}, hedef = kk.grup && kk.grup.ekleyen;
-  if (!hedef || !patronMu(c, hedef)) { // kart gidemiyor: Venom'un kendi çözemeyeceği tek durum — Patron'a günde bir kez
+  const kk = (await yvOku(env, "yk:kimlik", null)) || {}, magaza = kk.grup && kk.grup.ekleyen, hedef = magaza && patronMu(c, magaza) ? magaza : null;
+  // KART KİME GİDER (Patron, 29 Aralık sabah): olağan düzende fotoğraf grubunun sahibi hesaba (Kamil'in kullandığı hesap). Patron'un seçtiği
+  // modelde (özel liste) tanınan İKİ hesaba da gider, birinden basılan onay yeter. Patron "kartını bana getir" dediyse sadece Patron'un
+  // kendi hesabına (grubun sahibi olmayan tanınan hesap; öyle bir hesap yoksa eldeki hesaba).
+  const alicilar = (kod) => {
+    const tur = kartHedefi(ayar, an, kod), oburleri = patronlar(c).filter((x) => String(x) !== String(hedef));
+    if (tur === "iki") return { tur, kime: [...(hedef ? [hedef] : []), ...oburleri] };
+    if (tur === "patron") return { tur, kime: oburleri.length ? oburleri : hedef ? [hedef] : [] };
+    return { tur, kime: hedef ? [hedef] : [] };
+  };
+  const ESKI_KART = { inline_keyboard: [[{ text: "⛔ Eski kart — yenisi aşağıda", callback_data: "vk:-" }]] };
+  if (!sira.some((k) => alicilar(k).kime.length) && !eksik.length) { // kart gidemiyor: Venom'un kendi çözemeyeceği tek durum — Patron'a günde bir kez
     c.hata = "onay kartı gidemiyor: fotoğraf grubunun sahibi hesap Venom'la eşleşmemiş";
     if (c.d.kartUyari !== istGun(an) && (await patronaYaz(c, `Sorun: ${sira.length} modelin onay kartını götüremiyorum.\nNe denedim: fotoğraf grubunun sahibi hesaba (Kamil'in kullandığı hesap) yazmayı denedim; o hesap bana eşleşmemiş.\nÖnerim: o hesaptan bana eşleşme bağlantısıyla bir kez yazılsın; kartlar kendiliğinden gider.`))) { c.d.kartUyari = istGun(an); c.degisti = true; }
     return;
   }
   let n = 0, degisti = false;
+  const ara = () => new Promise((r) => setTimeout(r, c.kartAra == null ? 1200 : c.kartAra));
+  for (const kod of eksik) { // gidemeyen ikinci kopya
+    if (n >= KART_TUR || c.gonderim >= TUR_GONDERIM - 4) break;
+    const k = kartlar[kod], m = await yvOku(env, `yk:m:${kod}`, null);
+    if (!m || !m.yazi || yaziOzeti(m.yazi) !== k.ozet) continue;
+    const kalan = [];
+    for (const h of k.kalan) {
+      if (!patronMu(c, h)) continue;
+      if (n) await ara();
+      const r = await kartGonder(c, h, kod, m, kartKlavye(kod, k.ozet, (k.yeni || 0) < YENI_YAZI_EN_FAZLA), k.dosya || {});
+      n++;
+      if (r.ok) k.mesajlar = { ...(k.mesajlar || {}), [String(h)]: r.mesaj }; else kalan.push(h);
+    }
+    k.kalan = kalan; k.kalanDeneme = (k.kalanDeneme || 0) + 1; if (!kalan.length) { delete k.kalan; delete k.kalanDeneme; }
+    degisti = true;
+  }
   for (const kod of sira) {
     if (n >= KART_TUR || c.gonderim >= TUR_GONDERIM - 4) break;
+    const al = alicilar(kod);
+    if (!al.kime.length) continue;
     const m = await yvOku(env, `yk:m:${kod}`, null), ozet = idx[kod].y;
     if (!m || !m.yazi || yaziOzeti(m.yazi) !== ozet) continue; // Kemal o an yazıyor olabilir: sonraki turda
     const eski = kartlar[kod] || null, ayniGelis = Boolean(eski && (eski.zaman || 0) >= (idx[kod].g || 0)), tekrar = ayniyle(kod);
@@ -663,15 +729,25 @@ async function onayKartlari(c) {
       await depoIste(env, "/kuyruk-ekle", { ad: "venomSorun", kayit: { tur: "venom_red", bot: "kemal", anahtar: `kart:${kod}:${ozet}`, konu: `kemal: ${kod} alt yazısı denetimde durdu — ${sorunlar[0]}`.slice(0, 200), ayrinti: sorunlar.slice(0, 5).join("; ").slice(0, 600), kod, zaman: an } }).catch(() => null);
       continue;
     }
-    if (n) await new Promise((r) => setTimeout(r, c.kartAra == null ? 1200 : c.kartAra)); // aynı sohbete art arda albüm: Telegram'ın hız sınırına takılmasın
-    const r = await kartGonder(c, hedef, kod, m, kartKlavye(kod, ozet, yeniSayi < YENI_YAZI_EN_FAZLA), ayniGelis && eski.dosya ? eski.dosya : {});
-    n++;
-    if (!r.ok) { kartlar[kod] = { ...(eski || {}), hata: an, hataOzet: ozet, ...(Object.keys(r.dosya || {}).length ? { dosya: r.dosya } : {}) }; degisti = true; c.hata = `onay kartı gitmedi: ${r.description}`; break; }
+    // Kart sırayla alıcılara gider; ilk gönderimde yüklenen dosyalar ikinci hesaba dosya kimliğiyle gider (yeniden yüklenmez).
+    let r = null, dosya = ayniGelis && eski.dosya ? eski.dosya : {}, sonHata = null;
+    const mesajlar = {}, kalan = [];
+    for (const h of al.kime) {
+      if (n) await ara(); // art arda albüm: Telegram'ın hız sınırına takılmasın
+      const rr = await kartGonder(c, h, kod, m, kartKlavye(kod, ozet, yeniSayi < YENI_YAZI_EN_FAZLA), dosya);
+      n++;
+      if (Object.keys(rr.dosya || {}).length) dosya = rr.dosya;
+      if (rr.ok) { mesajlar[String(h)] = rr.mesaj; r = r || rr; } else { kalan.push(h); sonHata = rr.description; }
+    }
+    if (!r) { kartlar[kod] = { ...(eski || {}), hata: an, hataOzet: ozet, ...(Object.keys(dosya).length ? { dosya } : {}) }; degisti = true; c.hata = `onay kartı gitmedi: ${sonHata}`; break; }
+    if (kalan.length) c.hata = `${kod}: onay kartı bir hesaba gitmedi, yeniden denenecek (${String(sonHata || "").slice(0, 60)})`;
     // Eski kart iptal: düğmesi "Eski kart" yapılır (eski karar — "Paylaşma" dahil — zaten sayılmaz: kart yazının özetiyle eşlenir)
-    if (eski && eski.mesaj && eski.mesaj !== r.mesaj) await tg(c, "editMessageReplyMarkup", { chat_id: hedef, message_id: eski.mesaj, reply_markup: { inline_keyboard: [[{ text: "⛔ Eski kart — yenisi aşağıda", callback_data: "vk:-" }]] } }).catch(() => null);
-    kartlar[kod] = { durum: "soruldu", ozet, mesaj: r.mesaj, zaman: an, ...(yeniSayi ? { yeni: yeniSayi } : {}), ...(Object.keys(r.dosya || {}).length ? { dosya: r.dosya } : {}) }; degisti = true;
+    const eskiMesajlar = eski ? eski.mesajlar || (eski.mesaj && hedef ? { [String(hedef)]: eski.mesaj } : {}) : {};
+    for (const [h, no] of Object.entries(eskiMesajlar)) if (no && no !== mesajlar[h]) await tg(c, "editMessageReplyMarkup", { chat_id: patronlar(c).find((x) => String(x) === h) || h, message_id: no, reply_markup: ESKI_KART }).catch(() => null);
+    kartlar[kod] = { durum: "soruldu", ozet, mesaj: r.mesaj, zaman: an, ...(al.tur !== "magaza" ? { kime: al.tur, mesajlar, ...(kalan.length ? { kalan } : {}) } : {}), ...(yeniSayi ? { yeni: yeniSayi } : {}), ...(Object.keys(dosya).length ? { dosya } : {}) }; degisti = true;
     c.sonKart = c.d.sonKart = { kod, zaman: an, medya: r.gosterilen, eksik: r.eksik }; c.degisti = true;
-    await defterKural(env, "venom", `${kod} alt yazısı denetlendi, onay kartı Kamil'e gitti (${r.gosterilen} medya${r.eksik ? `, ${r.eksik} gösterilemedi` : ""}${tekrar ? "; yeni cümle yazılamadı, aynı yazı" : eski && eski.mesaj ? "; eski kart iptal" : ""})`, { kod, neden: "paylaşım onayı Kamil'den; Patron'a gitmez", kapi });
+    const kimeYazi = al.tur === "iki" ? `tanınan ${Object.keys(mesajlar).length} hesaba gitti (Patron'un seçtiği model; birinden basılan onay yeter)` : al.tur === "patron" ? "Patron'un hesabına gitti" : "Kamil'e gitti";
+    await defterKural(env, "venom", `${kod} alt yazısı denetlendi, onay kartı ${kimeYazi} (${r.gosterilen} medya${r.eksik ? `, ${r.eksik} gösterilemedi` : ""}${tekrar ? "; yeni cümle yazılamadı, aynı yazı" : eski && eski.mesaj ? "; eski kart iptal" : ""})`, { kod, neden: al.tur === "magaza" ? "paylaşım onayı Kamil'den; Patron'a gitmez" : "Patron böyle istedi (29 Aralık)", kapi });
   }
   if (degisti) { // 400'den fazla kart tutulmaz: en eski sonuçlanmışlar atılır (paylaşılmış modelin kartı işini bitirmiştir)
     const fazla = Object.keys(kartlar).length - 400;
@@ -685,8 +761,10 @@ async function kartKarari(c, q, karar, kod, ozet) {
   const env = c.env, an = c.an();
   const cevap = (text) => tg(c, "answerCallbackQuery", { callback_query_id: q.id, ...(text ? { text } : {}) });
   const kk = (await yvOku(env, "yk:kimlik", null)) || {}, hedef = kk.grup && kk.grup.ekleyen;
-  if (!q.from || !patronMu(c, q.from.id) || String(q.from.id) !== String(hedef)) return cevap("");
   const kartlar = (await yvOku(env, "yv:kartlar", {})) || {}, k = kartlar[kod], idx = (await yvOku(env, "yk:modeller", {})) || {};
+  // Karar verebilen: kartın GİTTİĞİ hesap(lar). Olağan kartta fotoğraf grubunun sahibi; Patron'un seçtiği modelde kartı alan iki hesaptan biri.
+  const basabilir = k && k.mesajlar ? Object.keys(k.mesajlar) : [String(hedef)];
+  if (!q.from || !patronMu(c, q.from.id) || !basabilir.includes(String(q.from.id))) return cevap("");
   const kilit = paylasimKilidi(await kvOku(env, "duzen:kanal", null));
   if (kilit.dur || (k && (k.zaman || 0) < kilit.onayBasi)) return cevap("Paylaşım durduruldu: bu kart geçersiz. Yeni kart gelecek."); // eski karta basılan "Onay" sayılmaz
   if (!k || k.ozet !== ozet || !idx[kod] || idx[kod].y !== ozet || (k.zaman || 0) < (idx[kod].g || 0)) return cevap("Bu kart eski: yazı değişti, yeni kart gelir.");
@@ -701,8 +779,11 @@ async function kartKarari(c, q, karar, kod, ozet) {
   if (karar === "y") k.yeni = (k.yeni || 0) + 1;
   await yvYaz(env, "yv:kartlar", kartlar);
   await cevap(karar === "o" ? `${kod} onaylandı — sıraya girdi.` : karar === "y" ? `${kod}: yeni yazı hazırlanıyor, yeni kart birazdan gelir.` : `${kod} paylaşılmayacak. Düzeltmek için modeli gruba yeniden atın.`);
-  if (q.message && q.message.chat) await tg(c, "editMessageReplyMarkup", { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: kartSonuc(kod, karar === "o" ? "✅ Onaylandı — sırada" : karar === "y" ? "✏️ Yeni yazı hazırlanıyor" : "❌ Paylaşılmayacak") });
-  await defterKural(env, "venom", `${kod} onay kartı: Kamil ${karar === "o" ? "onayladı — paylaşım sırasına girdi" : karar === "y" ? `"yeni yazı" dedi (${k.yeni}. kez) — Kemal başka cümle yazacak, fotoğraf yeniden okutulmaz` : "\"paylaşma\" dedi — paylaşılmayacak"}`, { kod, neden: "karta basıldı", kapi });
+  const sonucYazi = karar === "o" ? "✅ Onaylandı — sırada" : karar === "y" ? "✏️ Yeni yazı hazırlanıyor" : "❌ Paylaşılmayacak";
+  if (q.message && q.message.chat) await tg(c, "editMessageReplyMarkup", { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: kartSonuc(kod, sonucYazi) });
+  // Kartın öbür hesaptaki kopyası da sonuçlanır: ikinci kez basılamaz
+  for (const [h, no] of Object.entries(k.mesajlar || {})) if (no && String(h) !== String(q.from.id)) await tg(c, "editMessageReplyMarkup", { chat_id: patronlar(c).find((x) => String(x) === h) || h, message_id: no, reply_markup: kartSonuc(kod, `${sonucYazi} (öbür hesaptan)`) }).catch(() => null);
+  await defterKural(env, "venom", `${kod} onay kartı: ${k.kime ? k.kim : "Kamil"} ${karar === "o" ? "onayladı — paylaşım sırasına girdi" : karar === "y" ? `"yeni yazı" dedi (${k.yeni}. kez) — Kemal başka cümle yazacak, fotoğraf yeniden okutulmaz` : "\"paylaşma\" dedi — paylaşılmayacak"}`, { kod, neden: "karta basıldı", kapi });
 }
 
 // =====================================================================================================================

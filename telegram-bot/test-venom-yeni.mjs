@@ -69,7 +69,7 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
   const kCevaplar = [], kClaude = [];
   let kNo = 0;
   const siteDepo = new Map(); // Selin'in site deposu (site: true ise Kemal'in turuna bağlanır)
-  if (site) kemalEnv.SITE = { async get(k, tur) { const v = siteDepo.get(k); return v == null ? null : tur === "json" ? JSON.parse(v) : v; }, async put(k, v) { siteDepo.set(k, v); } };
+  if (site) kemalEnv.SITE = { async get(k, tur) { const v = siteDepo.get(k); return v == null ? null : tur === "json" ? JSON.parse(v) : v; }, async put(k, v) { siteDepo.set(k, v); }, async delete(k) { siteDepo.delete(k); } };
   const gelen = [], g = [], cagri = [], kGelen = [], kG = [], claude = [], cevaplar = [], indirilen = [], dosya = { hata: false, bayt: null };
   let mesajNo = 9000, uid = 100, mid = 10;
   globalThis.fetch = async (url, istek = {}) => {
@@ -1206,4 +1206,131 @@ test("PAYLAŞIM KİLİDİ — VENOM (Patron, 29 Aralık gece): durdurulmuşken o
   assert.equal((await yvOku(o.env, "yv:kartlar"))["5068"].durum, "onay");
   assert.equal((await venomIsKapisiYeni(o.env, G("5068"), BAS + 130)).izin, true);
   assert.equal(o.claude.length, 0, "kilit ve kart işi yapay zekâ harcamaz");
+});
+
+test("TEMİZ BAŞLANGIÇ (Patron, 29 Aralık sabah): Patron'un yazılı emriyle çıkmış paylaşım kanaldan ve siteden kaldırılır — önce yedek, Venom'dan geçerek, SADECE kayıtlı mesajlar; emir yoksa / süresi geçtiyse / model emirde değilse silinmez; model ve yazısı durur. Seçilen modellerin kartı iki hesaba gider, birinden basılan onay yeter; onaylanan model saat beklemeden 3 dk arayla sessiz çıkar; emir yeni paylaşımı silmez", async () => {
+  const o = ortam({ kv: { "duzen:kanal": KANAL_ACIK }, site: true });
+  o.ozel(PATRON, `/start ${KOD}`); o.ozel(PATRON2, KOD); await o.tur(T0); o.g.length = 0;
+  o.kemalOzel(PATRON, `/start ${KOD_KEMAL}`); o.kemalUyelik(PATRON); await o.kemalTur(T0); o.kG.length = 0;
+  // Kamil üç model atar: 5068 albüm (2 fotoğraf), 5070 ve 5071 tek fotoğraf; Kamil onaylar; 60 dk arayla kanala ve siteye çıkar
+  o.kemalAlbum(KAMIL, "Code : 5068 / Size 44-46-48-50", T0 + 10, "A1"); o.kemalAlbum(KAMIL, null, T0 + 10, "A1");
+  o.kemalFoto(KAMIL, "Code : 5070 / Size 36-38-40", T0 + 12); o.kemalFoto(KAMIL, "Code : 5071 / Size 36-38", T0 + 14);
+  await o.kemalTur(T0 + 60); await o.tur(T0 + 70);
+  const idx0 = await yvOku(o.env, "yk:modeller");
+  for (const k of ["5068", "5070", "5071"]) o.dugme(PATRON, `vk:o:${k}:${idx0[k].y}`);
+  await o.tur(T0 + 100);
+  for (const dk of [2, 63, 124, 126]) await o.kemalTur(T0 + dk * 60);
+  const kanalda = () => o.kG.filter((x) => x.chat_id === KANAL), silmeler = () => o.kG.filter((x) => x.metod === "deleteMessage");
+  const m68 = await yvOku(o.env, "yk:m:5068"), m70 = await yvOku(o.env, "yk:m:5070"), m71 = await yvOku(o.env, "yk:m:5071");
+  assert.equal(m68.kanalMesaj.length, 2); assert.ok(m68.dugme.album && m68.dugme.mesaj > 0, "albümün altında düğmeli mesaj"); assert.equal(m70.dugme.mesaj, m70.kanalMesaj[0]);
+  assert.deepEqual(o.siteListe().map((x) => x.kod).sort(), ["5068", "5070", "5071"]);
+  assert.equal(silmeler().length, 0, "emir yokken hiçbir şey silinmez");
+  const kAi = o.kClaude.length;
+
+  // Patron: "çıkmış olanları kaldır" — paylaşım durur; emir sadece 5068 ve 5070 için (5071 emirde yok)
+  const E0 = T0 + 4 * 3600, ids68 = [...m68.kanalMesaj, m68.dugme.mesaj].sort((a, b) => a - b);
+  await o.env.KAYIT.put("duzen:kanal", JSON.stringify({ acik: false, site: true, dur: { zaman: E0, neden: "Patron: temiz başlangıç" }, onayBasi: E0 }));
+  for (const k of [...o.siteDepo.keys()].filter((x) => x.startsWith("f/5068/"))) await o.env.KAYIT.put(`yedek:deneme:site:${k}`, "yedek"); // site dosyalarından sadece 5068'inkilerin yedeği var
+  const EMIR = { is: ["paylasim_silme", "siteden_kaldirma"], kodlar: ["5068", "5070", "9999"], metin: "Patron 29.12 sabah: çıkan model paylaşımlarını sil", zaman: E0, bitis: E0 + 86400, yedek: "yedek:deneme:" };
+  o.kG.length = 0;
+  // geçersiz emirler: süresi geçmiş · 24 saatten uzun · yedek adı yok · iş sayılmamış → silinmez
+  for (const [emir, hata] of [[{ ...EMIR, bitis: E0 + 30 }, null], [{ ...EMIR, bitis: E0 + 3 * 86400 }, null], [{ ...EMIR, is: ["siteden_kaldirma"] }, null], [{ ...EMIR, metin: "" }, null], [{ ...EMIR, yedek: "baska:ad:" }, /yedek adı yok/]]) {
+    await o.env.KAYIT.put("duzen:emir", JSON.stringify(emir));
+    const r = await o.kemalTur(E0 + 60);
+    assert.equal(silmeler().length, 0, JSON.stringify(emir)); assert.deepEqual(o.siteListe().map((x) => x.kod).sort(), ["5068", "5070", "5071"]);
+    if (hata) assert.match(r.hata, hata);
+  }
+  // geçerli emir — Venom'un kapısı (doğrudan): emirde olmayan model, başka mesaj, başka bot, yedeksiz silme geçmez
+  await o.env.KAYIT.put("duzen:emir", JSON.stringify(EMIR));
+  const sor = (ek) => venomIsKapisiYeni(o.env, { bot: "kemal", is: "paylasim_silme", kod: "5068", hedef: "t.me/volonte_official", mesajlar: ids68, ...ek }, E0 + 90);
+  assert.match((await sor({ kod: "5071", mesajlar: m71.kanalMesaj })).neden, /kapalı iş \(kural 104\)/, "emirde olmayan model: olağan kapalı iş");
+  assert.match((await sor({ mesajlar: [...ids68, 1] })).neden, /kayıtlı paylaşım mesajları değil — başka mesaj silinmez/);
+  assert.match((await sor({ mesajlar: [] })).neden, /kayıtlı paylaşım mesajları değil/);
+  assert.match((await sor({ hedef: "t.me/baska" })).neden, /hedef t\.me\/volonte_official değil/);
+  assert.match((await sor({ bot: "selin" })).neden, /kanal paylaşımını sadece Kemal siler/);
+  assert.match((await sor({})).neden, /yedeği alınmamış — yedeksiz silinmez \(kural 6\)/);
+  assert.match((await venomIsKapisiYeni(o.env, { bot: "selin", is: "siteden_kaldirma", kod: "5068" }, E0 + 90)).neden, /model kanalda duruyor — önce kanal paylaşımı kaldırılır/);
+  await kuyruguBosalt(o);
+  assert.equal(silmeler().length, 0);
+
+  // Kemal'in turu: yedek → kapı → silme → kayıt; aynı turda Selin siteden kaldırır. Paylaşım DURDURULMUŞKEN de çalışır.
+  let r = await o.kemalTur(E0 + 180);
+  assert.equal(r.kanal, "durduruldu (Patron)"); assert.equal(r.hata, null);
+  assert.deepEqual(silmeler().map((x) => [x.chat_id, x.message_id]), [...ids68.map((x) => [KANAL, x]), [KANAL, m70.kanalMesaj[0]]], "sadece kayıtlı mesajlar: albüm + düğmeli mesaj; tek fotoğrafta tek mesaj");
+  assert.equal(kanalda().filter((x) => x.metod !== "deleteMessage").length, 0, "kanala başka hiçbir şey gitmedi");
+  const y68 = await yvOku(o.env, "yk:m:5068"), idx1 = await yvOku(o.env, "yk:modeller");
+  assert.deepEqual([y68.son, y68.kanalMesaj, y68.dugme], [0, undefined, undefined]);
+  assert.ok(y68.yazi === m68.yazi && y68.medya.length === 2 && y68.okuma, "model, fotoğrafları ve yazısı silinmedi");
+  assert.deepEqual(y68.kaldirildi.map((x) => [x.son, x.kanalMesaj]), [[m68.son, ids68]]);
+  assert.deepEqual([idx1["5068"].son, idx1["5068"].y, idx1["5068"].t, idx1["5068"].st, idx1["5068"].kal], [0, idx0["5068"].y, 3, undefined, undefined], "yazı durur (fotoğraf yeniden okutulmaz); siteden de kalktı");
+  assert.ok(idx1["5071"].son > 0 && idx1["5071"].st > 0, "emirde olmayan modele dokunulmadı");
+  assert.deepEqual([o.kv("yedek:deneme:model:5068").model.son, o.kv("yedek:deneme:model:5068").model.yazi, o.kv("yedek:deneme:model:5068").kart.durum], [m68.son, m68.yazi, "onay"], "yedek: kayıt + yazı + kart");
+  assert.equal(o.kv("yedek:deneme:sitekaydi:5068").kayit.kod, "5068");
+  assert.deepEqual(o.siteListe().map((x) => x.kod), ["5071"]);
+  assert.equal([...o.siteDepo.keys()].filter((x) => x.startsWith("f/5068/")).length, 0, "yedeği olan site dosyaları kaldırıldı");
+  assert.equal([...o.siteDepo.keys()].filter((x) => x.startsWith("f/5070/")).length, 1, "yedeği olmayan site dosyası yerinde kalır");
+  const dk = await o.defter("kemal"), ds = await o.defter("selin"), dv = await o.defter("venom");
+  assert.ok(dk.some((x) => /^5068 paylaşımı kanaldan silindi \(3 mesaj: albüm \+ düğmeli mesaj\); model ve yazısı kayıtta duruyor, yedeği alındı — neden: Patron'un yazılı emri: .* — kural 6, 104, 109/.test(x) && x.includes(SURUM)), dk.join("\n"));
+  assert.ok(ds.some((x) => /^5068 siteden kaldırıldı \(2 dosya kaldırıldı; yedeği alındı\) — neden: Patron'un yazılı emri/.test(x)), ds.join("\n"));
+  assert.ok(ds.some((x) => /^5070 siteden kaldırıldı \(0 dosya kaldırıldı, 1 dosyanın yedeği olmadığı için dosya yerinde bırakıldı; yedeği alındı\)/.test(x)));
+  assert.ok(dv.some((x) => /^5068 kanal paylaşımının silinmesi kapıdan geçti \(Kemal → t\.me\/volonte_official\) — neden: Patron'un yazılı emri/.test(x)) && dv.some((x) => /^5070 siteden kaldırılması kapıdan geçti \(Selin → site\)/.test(x)), dv.join("\n"));
+  assert.equal(o.kClaude.length, kAi, "kaldırma yapay zekâ harcamaz"); assert.equal(o.claude.length, 0);
+  o.kG.length = 0; r = await o.kemalTur(E0 + 240);
+  assert.equal(o.kG.length, 0, "ikinci turda yeniden silme yok"); assert.equal(r.sitede, 1);
+
+  // "SEÇTİĞİM MODELLER — ONAYA GETİR": kilit kalkar, eski onaylar geçersiz; 5068 ve 5070 özel listede. Saat 23:30 (normalde saat dışı).
+  const BAS = T0 + 10.5 * 3600;
+  await o.env.KAYIT.put("duzen:kanal", JSON.stringify({ acik: true, site: true, onayBasi: BAS, ozel: { kodlar: ["5068", "5070"], bas: BAS, bitis: BAS + 3 * 86400, aralikSn: 180, sessiz: true } }));
+  o.g.length = 0;
+  await o.kemalTur(BAS + 30);
+  assert.equal(kanalda().length, 0, "eski onayla çıkmaz");
+  const n = await o.tur(BAS + 60);
+  assert.deepEqual(n.kartlar, { 5068: "soruldu", 5070: "soruldu" });
+  assert.deepEqual(o.g.filter((x) => x.metod === "sendMediaGroup").map((x) => x.chat_id), [PATRON.id, PATRON2.id], "albüm kartı tanınan iki hesaba");
+  const tek = o.g.filter((x) => x.metod === "sendPhoto");
+  assert.deepEqual(tek.map((x) => x.chat_id), [PATRON.id, PATRON2.id]); assert.ok(tek.every((x) => /^VF/.test(x.photo)), "kart medyası yeniden yüklenmez (dosya kimliğiyle gider)");
+  assert.equal(o.kClaude.length, kAi, "dün hazırlanan yazı kullanılır: fotoğraf yeniden okutulmaz");
+  const k1 = await yvOku(o.env, "yv:kartlar");
+  assert.equal(k1["5068"].kime, "iki"); assert.deepEqual(Object.keys(k1["5068"].mesajlar).sort(), [String(PATRON.id), String(PATRON2.id)]);
+  assert.ok((await o.defter("venom")).some((x) => /^5068 alt yazısı denetlendi, onay kartı tanınan 2 hesaba gitti \(Patron'un seçtiği model; birinden basılan onay yeter\)/.test(x)));
+  // ÖBÜR hesap "Onay" basar: yeter; ilk hesaptaki kopya kapanır; sonradan basılan sayılmaz
+  o.g.length = 0;
+  o.dugme(PATRON2, `vk:o:5068:${idx0["5068"].y}`, k1["5068"].mesajlar[PATRON2.id]); o.dugme(YABANCI, `vk:o:5070:${idx0["5070"].y}`);
+  await o.tur(BAS + 120);
+  let k2 = await yvOku(o.env, "yv:kartlar");
+  assert.deepEqual([k2["5068"].durum, k2["5068"].kim, k2["5070"].durum], ["onay", "Patron İki", "soruldu"]);
+  assert.deepEqual(o.g.find((x) => x.metod === "editMessageReplyMarkup" && x.chat_id === PATRON.id && x.message_id === k1["5068"].mesajlar[PATRON.id]).reply_markup, SONUC("5068", "✅ Onaylandı — sırada (öbür hesaptan)"));
+  o.dugme(PATRON, `vk:x:5068:${idx0["5068"].y}`, k1["5068"].mesajlar[PATRON.id]); o.dugme(PATRON, `vk:o:5070:${idx0["5070"].y}`, k1["5070"].mesajlar[PATRON.id]);
+  await o.tur(BAS + 150);
+  k2 = await yvOku(o.env, "yv:kartlar");
+  assert.deepEqual([k2["5068"].durum, k2["5070"].durum, k2["5070"].kim], ["onay", "onay", "Patron"]);
+  // Kemal: 23:33 — saat / günlük sayı / 60 dk aranmaz; hemen, sessiz, 3 dk arayla. Emir hâlâ süresi içinde ama YENİ paylaşımı silmez.
+  o.kG.length = 0;
+  r = await o.kemalTur(BAS + 180);
+  assert.equal(r.kanal, "açık"); assert.equal(r.ozel, 1, "özel listeden çıkmayı bekleyen 1 model kaldı");
+  assert.deepEqual(kanalda().filter((x) => /^send/.test(x.metod)).map((x) => [x.metod, x.disable_notification]), [["sendMediaGroup", true], ["sendMessage", true]]);
+  await o.kemalTur(BAS + 240);
+  assert.equal(kanalda().filter((x) => x.metod === "sendPhoto").length, 0, "3 dakika dolmadan ikincisi yok");
+  await o.kemalTur(BAS + 180 + 185); await o.kemalTur(BAS + 180 + 250);
+  assert.deepEqual(kanalda().filter((x) => x.metod === "sendPhoto").map((x) => [x.caption, x.disable_notification]), [[m70.yazi, true]]);
+  assert.equal(silmeler().length, 0, "emir sadece kendisinden ÖNCEKİ paylaşımı kapsar");
+  assert.deepEqual((await yvOku(o.env, "yk:durum")).paylasimlar.filter((p) => p.ozel).map((p) => p.kod), ["5068", "5070"]);
+  assert.deepEqual(o.siteListe().map((x) => x.kod).sort(), ["5068", "5070", "5071"], "yeniden çıkan model siteye yeniden girer");
+  assert.ok((await o.defter("kemal")).some((x) => /^5068 kanala paylaşıldı \(t\.me\/volonte_official, 2 medya, Patron'un seçtiği model: hemen, sessiz\)/.test(x)));
+  // Listede OLMAYAN model: kartı sadece fotoğraf grubunun sahibi hesaba gider; onaylansa da saat dışında çıkmaz (kural 116 aynen)
+  o.kemalFoto(KAMIL, "Code : 5072 / Size 36-38", BAS + 600); o.kemalFoto(KAMIL, "Code : 5073 / Size 38-40", BAS + 602);
+  await o.env.KAYIT.put("duzen:kanal", JSON.stringify({ acik: true, site: true, onayBasi: BAS, ozel: { kodlar: ["5068", "5070"], bas: BAS, bitis: BAS + 3 * 86400, aralikSn: 180, sessiz: true }, kart: { patron: ["5073"] } }));
+  await o.kemalTur(BAS + 660); o.g.length = 0; o.kG.length = 0;
+  await o.tur(BAS + 700);
+  const idx2 = await yvOku(o.env, "yk:modeller"), k3 = await yvOku(o.env, "yv:kartlar");
+  assert.deepEqual(o.g.filter((x) => x.metod === "sendPhoto").map((x) => [x.chat_id, x.reply_markup.inline_keyboard[3][0].callback_data.split(":")[2]]), [[PATRON.id, "5072"], [PATRON2.id, "5073"]], "olağan kart mağaza hesabına; \"kartını bana getir\" denen model sadece Patron'un hesabına");
+  assert.deepEqual([k3["5072"].kime, k3["5072"].mesajlar, k3["5073"].kime, Object.keys(k3["5073"].mesajlar)], [undefined, undefined, "patron", [String(PATRON2.id)]]);
+  o.dugme(PATRON2, `vk:o:5072:${idx2["5072"].y}`); o.dugme(PATRON, `vk:o:5073:${idx2["5073"].y}`); await o.tur(BAS + 720);
+  assert.deepEqual([(await yvOku(o.env, "yv:kartlar"))["5072"].durum, (await yvOku(o.env, "yv:kartlar"))["5073"].durum], ["soruldu", "soruldu"], "kartı almayan hesabın bastığı sayılmaz");
+  o.dugme(PATRON, `vk:o:5072:${idx2["5072"].y}`); o.dugme(PATRON2, `vk:o:5073:${idx2["5073"].y}`); await o.tur(BAS + 740);
+  for (const sn of [760, 1000, 1300]) await o.kemalTur(BAS + sn);
+  assert.equal(kanalda().filter((x) => /^send/.test(x.metod)).length, 0, "listede olmayan model gece çıkmaz");
+  await o.kemalTur(BAS + 10 * 3600); // ertesi sabah 09:30
+  assert.equal(kanalda().filter((x) => x.metod === "sendPhoto").length, 1); assert.equal(kanalda().find((x) => x.metod === "sendPhoto").disable_notification, undefined);
+  assert.equal(o.claude.length, 0, "Venom'un bu işleri yapay zekâ harcamaz");
 });

@@ -7,8 +7,10 @@
 //  • Site kaydı ayrı ve HERKESE AÇIK bir depodur (env.SITE): içinde sadece model kodu, beden, renk, yazı, fotoğraf ve video vardır
 //    (kişi, fiyat, Telegram bilgisi yok). Asıl liste ortak depoda (anında tutarlı) durur; site deposuna her değişiklikte tam liste yazılır.
 //  • Bu adım Kemal'in turunda koşar: gruptaki fotoğrafı Telegram'dan sadece o gruba üye botun anahtarı indirebilir. İşin sahibi
-//    Selin'dir: kapı, defter ve bütçe "selin" adına tutulur. Selin kimseye mesaj yazmaz, hiçbir şeyi silmez, SOLD OUT yapmaz.
-import { venomKapisi, defterKural, venomaBildir } from "./yeni-duzen.js";
+//    Selin'dir: kapı, defter ve bütçe "selin" adına tutulur. Selin kimseye mesaj yazmaz, kendiliğinden hiçbir şeyi silmez, SOLD OUT yapmaz.
+//  • SİTEDEN KALDIRMA sadece Patron'un tek seferlik yazılı emriyle yapılır (29 Aralık sabah — kural 6, 104, 109): emirde sayılan ve kanaldan
+//    kaldırılmış model listeden çıkar; fotoğraf / video dosyaları ANCAK yedeği ortak kayıtta duruyorsa site deposundan kaldırılır.
+import { venomKapisi, defterKural, venomaBildir, emirOku, emirGecerli, emirKapisi, emirYedek } from "./yeni-duzen.js";
 import { siteKaydi, siteSorunlari, siteYaziOzeti } from "./site-yazi.js";
 import { duzSatirlar } from "./kanal-yazi.js";
 
@@ -96,10 +98,44 @@ async function duzeltmeAdimi(c, a, idx) {
   }
 }
 
+// Patron'un yazılı emriyle siteden kaldırma. Model önce KANALDAN kaldırılmış olmalıdır (Kemal: idx.son = 0, idx.kal dolu); emirden sonra
+// yeniden siteye giren model (yeni onayla) kapsam dışıdır. Liste hemen yayınlanır: liste boşsa site "New collection coming soon" gösterir.
+const KALDIR_TUR = 2;
+async function sitedenKaldir(c, a, idx) {
+  const env = c.env, emir = await emirOku(env);
+  if (!emirGecerli(emir, "siteden_kaldirma", null, c.simdi)) return;
+  const yedek = emirYedek(emir);
+  let liste = (await a.ykOku(env, SITE_LISTE, [])) || [];
+  const sitede = (k) => liste.some((x) => String(x.kod) === k);
+  const sira = emir.kodlar.map(String).filter((k) => idx[k] && !idx[k].son && idx[k].kal && (idx[k].st || sitede(k)) && !(idx[k].st > Number(emir.zaman)));
+  if (!sira.length) return;
+  if (!yedek) { c.siteHata = "siteden kaldırma: emirde yedek adı yok"; return; }
+  if (c.idxDegisti) { await a.ykYaz(env, "yk:modeller", idx); c.idxDegisti = false; } // Venom kayda bakar
+  for (const kod of sira.slice(0, KALDIR_TUR)) {
+    const kapi = await emirKapisi(env, "selin", "siteden_kaldirma", { kod }, c.simdi);
+    if (!kapi.izin) { c.siteHata = `${kod}: siteden kaldırılmadı — ${kapi.neden}`; break; }
+    const kayit = liste.find((x) => String(x.kod) === kod) || null;
+    if (kayit) await env.KAYIT.put(`${yedek}sitekaydi:${kod}`, JSON.stringify({ zaman: c.simdi, kayit })); // site yazısının yedeği
+    liste = liste.filter((x) => String(x.kod) !== kod);
+    await yayinla(c, a, liste);
+    // Dosyalar: sadece yedeği ortak kayıtta duranlar site deposundan kaldırılır; yedeği olmayan dosya yerinde kalır (listede görünmez).
+    const dosyalar = kayit ? [...(kayit.fotolar || []), ...(kayit.videolar || [])].map((y) => `f/${String(y).replace(/^yeni\//, "")}`).filter((y) => y.startsWith(`f/${kod}/`)) : [];
+    let kalkan = 0, duran = 0;
+    if (dosyalar.length && typeof env.SITE.delete === "function") {
+      const var_ = new Set(((await env.KAYIT.list({ prefix: `${yedek}site:f/${kod}/` }).catch(() => null)) || { keys: [] }).keys.map((y) => y.name.slice(`${yedek}site:`.length)));
+      for (const y of dosyalar) { if (var_.has(y)) { await env.SITE.delete(y); kalkan++; } else duran++; }
+    } else duran = dosyalar.length;
+    for (const x of ["st", "sth", "stn", "kal"]) delete idx[kod][x];
+    await a.ykYaz(env, "yk:modeller", idx); c.idxDegisti = false; c.listeYenile = true;
+    await defterKural(env, "selin", `${kod} siteden kaldırıldı (${kalkan} dosya kaldırıldı${duran ? `, ${duran} dosyanın yedeği olmadığı için dosya yerinde bırakıldı` : ""}; yedeği alındı)`, { kod, neden: `Patron'un yazılı emri: ${String(emir.metin).slice(0, 40)}`, kapi });
+  }
+}
+
 // a: Kemal'in araçları { ykOku, ykYaz, idxAl, indir(c, dosyaKimliği, enFazlaBayt) → { bayt } | { hata } }
 export async function selinAdimi(c, a) {
   if (!c.env.SITE || typeof c.env.SITE.put !== "function") return; // site deposu bağlı değil: iş yok
   const idx = await a.idxAl(c);
+  await sitedenKaldir(c, a, idx);
   await duzeltmeAdimi(c, a, idx);
   const bekler = (k) => idx[k].sth && c.simdi - idx[k].sth < ((idx[k].stn || 0) >= DENEME ? 3600 : 120);
   if (c.kilit && c.kilit.dur) return; // Patron paylaşımı durdurdu: siteye YENİ model girmez (sitedekilere dokunulmaz; kanaldaki düzeltme yukarıda işlendi)

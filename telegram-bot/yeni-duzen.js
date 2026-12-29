@@ -82,6 +82,50 @@ export async function isKapisi(env, bot, is, { kod = null, simdi = simdiSn() } =
   return s;
 }
 
+// PATRON'UN TEK SEFERLİK YAZILI EMRİ (Patron, 29 Aralık sabah — kural 6, 104, 109: silme Patron'un gerçek kararıdır).
+// İş tablosunda paylaşım silme ve siteden kaldırma KAPALI durur ve öyle kalır: botlar kendiliğinden silmez. Patron bir silmeyi yazıyla
+// emrederse Claude Code ortak kayda "duzen:emir" yazar: { is: [işler], kodlar: [model kodları], metin, zaman, bitis }. Emir SADECE saydığı işler
+// ve saydığı kodlar için, süresi dolana kadar (en çok 24 saat) geçerlidir; başka hiçbir işi açmaz. Kitap yine okunur: iş tabloda yoksa,
+// kararı "patron" değilse ya da botun işi değilse emir de geçmez.
+export const EMIR_KAYDI = "duzen:emir";
+export const EMIR_ISLERI = new Set(["paylasim_silme", "siteden_kaldirma"]);
+export function emirGecerli(emir, is, kod, simdi) {
+  const e = emir && typeof emir === "object" ? emir : null;
+  if (!e || !EMIR_ISLERI.has(String(is)) || !Array.isArray(e.is) || !e.is.includes(String(is)) || !Array.isArray(e.kodlar) || !String(e.metin || "").trim()) return false;
+  if (!(Number(e.zaman) <= simdi) || !(Number(e.bitis) > simdi) || Number(e.bitis) - Number(e.zaman) > 86400) return false;
+  return kod == null ? true : e.kodlar.map(String).includes(String(kod));
+}
+export const emirOku = async (env) => { try { return await env.KAYIT.get(EMIR_KAYDI, "json"); } catch { return null; } };
+// Emirdeki yedek adı ("yedek:<gün>:"): silinecek her şey önce bu adla ortak kayda yedeklenir; adı olmayan emirle silme yapılmaz (kural 6).
+export const emirYedek = (emir) => (emir && /^yedek:[\w.-]{4,40}:$/.test(String(emir.yedek || "")) ? String(emir.yedek) : null);
+// Emir SADECE kendisinden ÖNCE çıkmış paylaşımı kapsar: emirden sonra (yeni onayla) çıkan paylaşım aynı kod için bile silinmez.
+export const emirKapsar = (emir, zaman) => Boolean(emir && Number(zaman) > 0 && Number(zaman) < Number(emir.zaman));
+export async function emirKurali(env, bot, is, kod, simdi = simdiSn()) {
+  const red = (sebep, neden, ek = {}) => ({ izin: false, zorlama: true, is, sebep, neden, ...ek });
+  if (!duzenAcik(env)) return red("kapali", "eski düzen: emir kapısı kapalı");
+  if (!CALISAN_BOTLAR.includes(bot)) return red("kapali", `${bot} kapalı (kural 103)`, { kurallar: [103] });
+  const k = await kitapKesin(env, simdi);
+  if (!k.ok) return red("kitap", `kitap okunamadı: ${k.neden}`);
+  const satir = k.tablo.get(String(is || ""));
+  if (!satir || !EMIR_ISLERI.has(String(is))) return red("kitapta_yok", `kitapta bu iş için kural yok (${is || "adı yok"})`, { surum: k.surum });
+  if (satir.karar !== "patron") return red("kapali", `bu iş Patron'un emriyle yapılan işlerden değil (${is})`, { surum: k.surum });
+  if (satir.bot !== "hepsi" && satir.bot !== bot) return red("baska_bot", `bu iş ${satir.bot} botunun işi`, { kurallar: satir.kurallar, surum: k.surum });
+  const emir = await emirOku(env);
+  if (!emirGecerli(emir, is, kod, simdi)) return red("patron", `Patron'un bu iş${kod ? ` ve ${kod}` : ""} için geçerli yazılı emri yok — silme Patron'un kararıdır (kural 104)`, { kurallar: [104], surum: k.surum });
+  return { izin: true, zorlama: true, is: satir.is, kurallar: [...new Set([6, ...satir.kurallar, 109])], surum: k.surum, karar: "patron", emir: String(emir.metin).slice(0, 80) };
+}
+// Emirle yapılan iş de Venom'dan geçer (kural 109): Venom emri ve kitabı KENDİSİ okur; ulaşılamazsa ya da kitabın başka baskısını okuduysa iş yapılmaz.
+export async function emirKapisi(env, bot, is, g = {}, simdi = simdiSn()) {
+  let k;
+  try { k = await emirKurali(env, bot, is, g.kod || null, simdi); } catch (e) { k = { izin: false, zorlama: true, is, sebep: "kitap", neden: `kitap okunamadı: ${String((e && e.message) || e).slice(0, 80)}` }; }
+  if (!k.izin) { await kapiRed(env, bot, k, { kod: g.kod || null, simdi }); return k; }
+  let v = null;
+  try { v = env.VENOM && typeof env.VENOM.isKapisi === "function" ? await env.VENOM.isKapisi({ ...g, bot, is }) : null; } catch { v = null; }
+  if (!v || v.kitap !== k.surum) { const s = { ...k, izin: false, sebep: "venom_yok", neden: "Venom'a ulaşılamadı — iş Venom'dan geçmeden yapılmaz (kural 109)" }; await kapiRed(env, bot, s, { kod: g.kod || null, simdi }); return s; }
+  if (!v.izin) return { ...k, izin: false, sebep: "venom_red", neden: `Venom durdurdu: ${v.neden}` };
+  return { ...k, venom: true };
+}
+
 // VENOM KAPISI (kural 109): tabloda kararı "venom" olan iş Venom'a sorulur. Venom bağlı değilse / cevap vermezse iş YAPILMAZ.
 // g: { kod, yazi, kaynak, hedef, ozet, … } — Venom içerik denetimini kendi okumasıyla yapar (venom-bot.js venomIsKapisi).
 export async function venomKapisi(env, bot, is, g = {}, simdi = simdiSn()) {
