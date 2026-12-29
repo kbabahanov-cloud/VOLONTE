@@ -84,6 +84,8 @@ test("PATRON SORUNCA: 'firma raporu' hepsi; 'Qux raporu' o firma (yazılışı f
   assert.equal(firmaSorusu("qux raporu", r).yazi, "QUX\n2 model, toplam 72 adet\n5161 → 48 adet\n5162 → 24 adet");
   assert.match(firmaSorusu("Zeda raporu", r).yazi, /^ZEDA\n4 model, toplam 24 adet/);
   assert.deepEqual(firmaSorusu("vox raporu", r), { tur: "yok", ad: "VOX" });
+  const b = firmaRaporu([...LISTE, u("7003", "7003 K", 0, [0, "K1=KIWI"])]);
+  assert.deepEqual(firmaSorusu("kiwi raporu", b), { tur: "yok", ad: "KIWI" }, "ad kayıttaki yazılışıyla döner (küçük i, İ olmaz)");
   assert.equal(firmaSorusu("sabah raporu", r), null); assert.equal(firmaSorusu("harcama raporu ver", r), null); assert.equal(firmaSorusu("qux", r), null);
   assert.equal(firmaSorusu("firma raporu", null), null);
 });

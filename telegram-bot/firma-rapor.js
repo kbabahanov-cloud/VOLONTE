@@ -146,6 +146,7 @@ export function firmaSorusu(metin, r) {
   if (s.length < 1) return null;
   const tam = r.firmalar.filter((f) => f.anahtar === s || duzAd(f.ad) === s), on = tam.length ? tam : s.length >= 3 ? r.firmalar.filter((f) => duzAd(f.ad).startsWith(s) || f.yazilislar.some((y) => duzAd(y).startsWith(s))) : [];
   if (on.length) return { tur: "firma", yazi: on.map(firmaYazisi).join("\n\n") };
-  if ((r.bosFirmalar || []).some((ad) => duzAd(ad) === s)) return { tur: "yok", ad: m[1].trim().toLocaleUpperCase("tr") };
+  const bos = (r.bosFirmalar || []).find((ad) => duzAd(ad) === s); // ad kayıttaki yazılışıyla döner (Patron'un yazdığı harflerle değil)
+  if (bos) return { tur: "yok", ad: bos };
   return null;
 }
