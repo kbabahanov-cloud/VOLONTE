@@ -75,6 +75,7 @@ import { murat as muratId, muratMi, sorumlu as hemraId, denemeKaydi, denemeOzeti
 export { StokDO };
 import { sinirAsildiMi, buAyHarcanan, AYLIK_SINIR_USD, SINIR_MESAJI } from "./harcama.js";
 import { duzenAcik, eskiYolKapali, ESKI_YOL_CEVABI } from "./yeni-duzen.js"; // 28 Aralık 2026 (kural 101–124)
+import { kopruKapisi, kapiYoluMu } from "./kopru-kapi.js";
 import { yeniKemalZamanli } from "./kemal-yeni.js";
 
 const SAAT_FARKI = 3 * 60 * 60; // İstanbul, UTC+3
@@ -234,6 +235,8 @@ export async function venomDugme(env, data, rid, kisi = null) {
 export default {
   async fetch(request, env) {
     // YENİ DÜZEN (28 Aralık 2026, kural 101): eski botun bütün dış yolları kapalı. Yeni Kemal Telegram'ı kendisi yoklar (kemal-yeni.js).
+    // Tek istisna (Patron, 29 Aralık 2026 akşam): mağaza köprüsünün kapısı — SADECE VOLONTE'nin stok kaydı, anahtarla (kopru-kapi.js).
+    if (duzenAcik(env) && kapiYoluMu(request)) return kopruKapisi(request, env);
     if (eskiYolKapali(env)) return new Response("kapalı", { status: 404 });
     const url = new URL(request.url);
 

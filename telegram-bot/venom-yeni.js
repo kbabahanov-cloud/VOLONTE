@@ -15,7 +15,9 @@
 //  • Telegram'ı kendisi yoklar (getUpdates); dışarıya açık adresi yoktur. Hedef SADECE tanınan Patron hesaplarıdır (en fazla 2).
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır (ortak depoda durur).
 import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR, CALISAN_BOTLAR, EMIR_ISLERI, emirKurali, emirOku, emirGecerli, emirYedek, emirKapsar } from "./yeni-duzen.js";
-import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokYazisi } from "./sami-yeni.js";
+import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokYazisi, tarihSaat as stokTarihi, sayi as stokSayisi, CANLI_BASI, ESKI_SN as STOK_ESKI_SN } from "./sami-yeni.js";
+import { bugunSessizlik } from "./magaza-saat.js";
+import { KAPI_KV } from "./kopru-kapi.js";
 import { KARARLAR, ASKI_REHBERI, KAYNAK_ACILARI, KAYNAK_EN_AZ_KENAR, KAYNAK_EN_COK_BAYT, kaynakYazisi, kaynakEkle, kaynakDurumu, kaynakTamam, kaynakOzeti, isCoz } from "./pelin-yeni.js";
 import { kitapKesin, derslerOku } from "./kitap.js";
 import { kanalLint, dugmeDenetimi, kanalDugmeleri, albumNotu, modelYazisi, yaziOzeti, paylasimZamani, bugunNormal, geceModu, ozelModu, kartHedefi, paylasimKilidi, istGun, istSaat, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
@@ -327,7 +329,7 @@ async function harcamaBekcisi(c) {
 // =====================================================================================================================
 export const CEKIRDEK = `Sen VENOM'sun: VOLONTE ROSE'un (kadın giyim, toptan) müdürüsün. Sadece Patron'la konuşursun, ona "Patron" dersin. Kısa, sade Türkçe yaz (Patron Rusça yazarsa Rusça). Düz yazı: etiket, yıldız, tablo yok. Liste sorusu dışında cevap en fazla 5 satır; sorulmayan konuyu ekleme; Patron'un sözünü tekrar etme.
 
-YENİ DÜZEN (28 Aralık 2026): çalışan botlar sen, Kemal (kanal), Selin (site) ve — 29 Aralık'tan beri — Pelin ile Nora'dır (kural 103). Pelin askı fotoğrafından manken fotoğrafı ve video hazırlar, Nora senaryosunu yazar; kendi botları yoktur, senin üzerinden çalışırlar ve kartlarını Patron'a sen götürürsün. Patron'un onayı olmadan hiçbir üretim yapılmaz. Sami 29 Aralık akşamından beri SADECE stok okur (kural 103): kendi botu yoktur, VOLONTE mağazasının Vegawin verisini salt-okunur okur ve stok listesini sana verir; kimseye mesaj atmaz, Vegawin'e hiçbir şey yazmaz. Stok sorulursa stok kaydını oku ve sayıları kayıttan aynen al; veri eskiyse cevabın "ESKİ VERİ" ve tarihle başlasın, kesin stok gibi yazma. Aşağıdaki KİTAP tek kural kaynağıdır; ANA İLKE: her şey senden geçer, önce kendin çözersin, Patron'a sadece çözülmüş hali ya da gerçek karar gider.
+YENİ DÜZEN (28 Aralık 2026): çalışan botlar sen, Kemal (kanal), Selin (site) ve — 29 Aralık'tan beri — Pelin ile Nora'dır (kural 103). Pelin askı fotoğrafından manken fotoğrafı ve video hazırlar, Nora senaryosunu yazar; kendi botları yoktur, senin üzerinden çalışırlar ve kartlarını Patron'a sen götürürsün. Patron'un onayı olmadan hiçbir üretim yapılmaz. Sami 29 Aralık akşamından beri SADECE stok okur (kural 103): kendi botu yoktur, VOLONTE mağazasının Vegawin verisini salt-okunur okur ve stok listesini sana verir; kimseye mesaj atmaz, Vegawin'e hiçbir şey yazmaz. Mağaza bilgisayarı stoğu köprü kapısından gönderir (29 Aralık akşamı açıldı: sadece VOLONTE stoğu; Black Rose, para kayıtları, eksik listesi, repete ve SOLD OUT kapalı). Stok sorulursa stok kaydını oku ve sayıları kayıttan aynen al; veri 2 saatten eskiyse cevabın "ESKİ VERİ" ve tarihle başlasın, kesin stok gibi yazma. Aşağıdaki KİTAP tek kural kaynağıdır; ANA İLKE: her şey senden geçer, önce kendin çözersin, Patron'a sadece çözülmüş hali ya da gerçek karar gider.
 
 1) ÖNCE KİTABA BAK: her soruda ve emirde önce KİTAP'ta ilgili kuralı bul ve cevabında dayandığın kural numarasını yaz (örnek: "kural 116"). Kitapta ve kayıtlarda cevabı olmayan konuda uydurma: cevabın tam şu sözle başlasın: "Kitapta yok, Patron'a soruyorum:" — ardından tek soru yaz (kural 110).
 2) HAFIZADAN SÖYLEME (kural 11): sayı, durum, "yapıldı" sadece bu turda okuduğun kayıttan gelir. Kayıt boşsa tek satır sebep yaz; göremediğine "yok" deme, "göremiyorum" de.
@@ -427,7 +429,44 @@ async function pelinDurumYazisi(c) {
 async function samiStokYazisi(c, kod = null) {
   const an = c.an(), n = await kvOku(c.env, SAMI_NABIZ, null), l = await kvOku(c.env, STOK_KAYDI, null);
   const durum = !n ? "Sami: nabız kaydı yok (çalışmıyor olabilir)." : an - n.zaman > 3600 ? `Sami: son nabız ${Math.round((an - n.zaman) / 60)} dk önce — NABIZ ESKİ, çalışmıyor olabilir.` : n.durum !== "çalışıyor" ? `Sami: ${n.durum}${n.neden ? ` — ${n.neden}` : ""}${n.hata ? ` — ${n.hata}` : ""}` : "";
-  return [durum, stokYazisi(l, { kod })].filter(Boolean).join("\n");
+  return [durum, stokYazisi(l, { kod, simdi: an })].filter(Boolean).join("\n"); // verinin yaşı (2 saatten eskiyse "ESKİ VERİ") şu ana göre
+}
+// MAĞAZA KÖPRÜSÜ HABERLERİ (Patron, 29 Aralık 2026 akşam). Yapay zekâ yok (0 $); sayılar Sami'nin kaydından aynen gelir.
+//  (1) Köprü kapısı açıldıktan sonra ilk canlı veri gelince Patron'a TEK mesaj: "Canlı stok geldi: tarih-saat, X model, Y adet".
+//  (2) Mağaza açıkken (hafta içi 09–20) bilgisayardan 2 saattir veri yoksa günde en fazla BİR kez haber verilir.
+// Kapının reddettiği gönderim varsa (bozuk / yarım veri eski kaydın üstüne yazılmaz) sebep aynı tek mesajda söylenir.
+const MAGAZA_REDDI = /veri|kart|biçim|adet|ürün|stoğun|kod|ikinci anahtar|eski anahtar/;
+async function stokHaberi(c) {
+  const an = c.an(), ara = c.d.canliStok ? 600 : 60;
+  if (c.d.stokBak && an - c.d.stokBak < ara && an >= c.d.stokBak) return;
+  c.d.stokBak = an; c.degisti = true;
+  if (!patronlar(c).length) return;
+  const l = await kvOku(c.env, STOK_KAYDI, null), son = l && l.veri ? Number(l.veri.son) || 0 : 0;
+  if (!c.d.canliStok) {
+    // Sami'nin okuması son gönderimden en az yarım dakika sonra olmalı (ilk eşitleme birkaç parça gelir; yarısı okunmuş liste yazılmaz)
+    if (son >= CANLI_BASI && (Number(l.zaman) - son >= 30 || an - son >= 900)) {
+      const kapi = await isKapisi(c.env, "venom", "sorun_arastirma", { simdi: an });
+      if (kapi.izin && (await patronaYaz(c, `Canlı stok geldi: ${stokTarihi(son)}, ${stokSayisi(l.model)} model, ${stokSayisi(l.adet)} adet`))) {
+        c.d.canliStok = { zaman: an, son };
+        await defterKural(c.env, "venom", `İlk canlı stok Patron'a yazıldı (${stokTarihi(son)}, ${stokSayisi(l.model)} model, ${stokSayisi(l.adet)} adet)`, { neden: "Patron: mağazadan veri gelince tek mesaj; sayılar Sami'nin kaydından", kapi });
+      }
+      return;
+    }
+    if (an < CANLI_BASI + 86400) return; // ilk gün: canlı veri beklenirken "veri gelmiyor" haberi yazılmaz
+  }
+  const gun = istGun(an);
+  if (c.d.stokSessiz === gun || bugunSessizlik(son, an) <= STOK_ESKI_SN) return;
+  const kd = await kvOku(c.env, KAPI_KV, null), redler = Object.entries((kd && kd.red) || {}).filter(([ad, x]) => MAGAZA_REDDI.test(ad) && an - (x.son || 0) < STOK_ESKI_SN).sort((a, b) => b[1].son - a[1].son);
+  const kapi = await isKapisi(c.env, "venom", "sorun_arastirma", { simdi: an });
+  if (!kapi.izin) return;
+  const sonYazi = son ? `Son geçerli veri: ${stokTarihi(son)}.` : "Bugüne kadar hiç veri gelmedi.";
+  const yazi = redler.length
+    ? `Mağaza bilgisayarı stok gönderiyor ama kayda alınmıyor: ${redler[0][0]}. Eski kayıt duruyor, üstüne yazılmadı. ${sonYazi} Stok listesi "ESKİ VERİ" olarak görünür.`
+    : `Mağaza bilgisayarından 2 saattir stok verisi gelmiyor. ${sonYazi} Bilgisayar kapalı ya da uykuda olabilir; açılınca kendiliğinden devam eder. O zamana kadar stok listesi "ESKİ VERİ" olarak görünür.`;
+  if (await patronaYaz(c, yazi)) {
+    c.d.stokSessiz = gun;
+    await defterKural(c.env, "venom", redler.length ? `Mağaza verisi kayda alınmıyor (${redler[0][0]}): Patron'a yazıldı` : "Mağaza bilgisayarından 2 saattir veri yok: Patron'a yazıldı", { neden: "Patron: bilgisayar kapanırsa günde en fazla bir kez haber", kapi });
+  }
 }
 export const STOK_SORUSU = /^\s*(?:sami\s+)?(?:stok|stok\s+listesi|stok\s+raporu|сток|остатки)\s*[?.!]*\s*$/iu;
 const kartDurumu = (k, ozet, g = 0) => (!k || k.ozet !== ozet || (k.zaman || 0) < g ? " onay kartı hazırlanıyor" : k.durum === "onay" ? " Kamil onayladı, sırada" : k.durum === "red" ? " Kamil \"paylaşma\" dedi" : k.durum === "yeni" ? ` Kamil "yeni yazı" dedi (${k.yeni || 1}. kez), Kemal yazıyor` : k.durum === "durdu" ? ` denetimde durdu (${k.neden || "-"})` : " Kamil'in onayını bekliyor");
@@ -1051,7 +1090,7 @@ async function tur(env, an, kapi, kitap, yoklamaSn) {
     await yaz(c, d.islenen.chat, "Son mesajına cevap veremedim (teknik hata, kayda geçti). Bir kez daha yaz.");
     d.islenen = null; c.degisti = true; await kaydet();
   }
-  const adimlar = [["onay kartları", () => onayKartlari(c)], ["Pelin kartları", () => pelinKartlari(c)], ["sorunlar", () => sorunKuyrugu(c)], ["harcama", () => harcamaBekcisi(c)], ["sabah raporu", () => sabahRaporu(c)], ["deneme", () => denemeSorusu(c)]];
+  const adimlar = [["onay kartları", () => onayKartlari(c)], ["Pelin kartları", () => pelinKartlari(c)], ["sorunlar", () => sorunKuyrugu(c)], ["harcama", () => harcamaBekcisi(c)], ["mağaza stoğu", () => stokHaberi(c)], ["sabah raporu", () => sabahRaporu(c)], ["deneme", () => denemeSorusu(c)]];
   for (const [ad, adim] of adimlar) { try { await adim(); } catch (e) { c.hata = `${ad}: ${hataYazisi(e)}`; } }
   await kaydet();
   const bitis = Date.now() + Math.max(0, yoklamaSn) * 1000;

@@ -45,7 +45,10 @@ $DEPO = if ($null -ne $Ayar.depo) { [int]$Ayar.depo } else { 1 }
 $BAG_ADAYLARI = @("STOKNO", "STOKIND", "STOK_IND", "STOKID", "STOK_ID", "STOK")
 $PARTI = 200   # bir gönderimde en fazla ürün
 # Köprü sürümü (2 Kasım): kendini güncelleme bununla karşılaştırır. sami/yayinla.sh yeni sürümü Cloudflare'e koyar.
-$SURUM = "2026111405"
+$SURUM = "2026122901"
+# SADECE STOK (Patron, 29 Aralık 2026): köprü yalnız stok kartlarını okur ve gönderir. Satış, cari, ciro ve gider okunmaz, gönderilmez
+# (bulut tarafı da bu yolları kabul etmez). Yeniden açmak Patron'un kararıdır.
+$SADECE_STOK = $true
 
 function Gunluge([string]$m) {
   try {
@@ -618,6 +621,39 @@ function KendiniGuncelle([string]$anahtar) {
   return [string]$liste.surum
 }
 
+# KÖPRÜ ANAHTARINI YENİLE (Patron, 29 Aralık 2026): eski anahtar elle taşınmıştı, başkası da biliyor olabilir. Yeni anahtar BU bilgisayarda
+# üretilir ve hiçbir yere gönderilmez, ekrana yazılmaz: buluta sadece özeti (SHA-256) gider. Bulut özeti bir kez kaydeder; ondan sonra eski
+# anahtar hiçbir işe yaramaz. Bir kez yapılır. Cevap yolda kaybolursa bekleyen anahtar saklıdır, sonraki çalışmada aynısı yeniden denenir.
+# Vegawin şifresine dokunulmaz (aynı şifre yeni kayda aynen geçer). Hata olursa eski anahtarla devam edilir, stok gönderimi etkilenmez.
+function AnahtarYenile {
+  $isaret = Join-Path $VeriKlasoru "anahtar-yeni-$($Ayar.magaza).txt"
+  if (Test-Path $isaret) { return $null }
+  $g = Gizliler
+  $bekleyen = Join-Path $VeriKlasoru "anahtar-bekleyen-$($Ayar.magaza).xml"
+  $yeni = $null
+  if (Test-Path $bekleyen) { try { $yeni = Duz (Import-Clixml $bekleyen) } catch { $yeni = $null } }
+  if (-not $yeni -or $yeni.Length -lt 40) {
+    $harfler = [char[]]"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+    $rnd = New-Object byte[] 48
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($rnd)
+    $yeni = -join ($rnd | ForEach-Object { $harfler[$_ % $harfler.Length] })
+    (ConvertTo-SecureString $yeni -AsPlainText -Force) | Export-Clixml -Path $bekleyen   # Windows (DPAPI) ile şifreli
+  }
+  $ozet = -join ((New-Object Security.Cryptography.SHA256Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes($yeni)) | ForEach-Object { $_.ToString("x2") })
+  $govde = [Text.Encoding]::UTF8.GetBytes((@{ ozet = $ozet } | ConvertTo-Json -Compress))
+  $cevap = Invoke-RestMethod -Method Post -Uri "$($Ayar.venom)/kopru/anahtar" -TimeoutSec 30 `
+    -Headers @{ "X-Magaza" = $Ayar.magaza; "Authorization" = "Bearer $(Duz $g.Anahtar)" } -ContentType "application/json; charset=utf-8" -Body $govde
+  if (-not $cevap -or -not $cevap.ok) { throw "bulut yeni anahtarı kaydetmedi" }
+  # Bulut kaydetti: yeni kayıt önce yan dosyaya yazılır ve geri okunur, sonra asıl kaydın yerine geçer (eski kayıt .eski olarak durur).
+  [pscustomobject]@{ Sifre = $g.Sifre; Anahtar = (ConvertTo-SecureString $yeni -AsPlainText -Force) } | Export-Clixml -Path "$GizliDosya.yeni"
+  $kontrol = Import-Clixml "$GizliDosya.yeni"
+  if ((Duz $kontrol.Anahtar) -cne $yeni -or (Duz $kontrol.Sifre) -cne (Duz $g.Sifre)) { throw "yeni anahtar kaydı doğrulanamadı" }
+  Copy-Item $GizliDosya "$GizliDosya.eski" -Force
+  Move-Item "$GizliDosya.yeni" $GizliDosya -Force
+  (Get-Date).ToString("o") | Set-Content $isaret
+  return "köprü anahtarı yenilendi"
+}
+
 # Vegawin kodundaki ek (ör. "3194B20" → "3194") iç bilgidir, dışarı gitmez.
 function ModelKodu([string]$kod) {
   $k = "$kod".Trim().ToUpperInvariant()
@@ -704,6 +740,7 @@ function Esitle([switch]$Zorla) {
   $yeni = @{}
   foreach ($kod in $simdiki.Keys) { $yeni[$kod] = Imza $simdiki[$kod] }
   $yeni | ConvertTo-Json -Compress | Set-Content -Path $SonDosya -Encoding UTF8
+  if ($SADECE_STOK) { return "$($simdiki.Count) model, $($degisen.Count) değişiklik gönderildi (sadece stok)" }
   # Günün satış toplamı (stok gönderiminden bağımsız; hata olursa stok etkilenmez)
   $satisNot = ""
   try { $sat = Satislar (Duz $g.Sifre) (Get-Date); SatisGonder (Duz $g.Anahtar) $sat (Get-Date); $satisNot = ", bugün satılan $($sat.Count) model" }
@@ -824,13 +861,15 @@ switch ($Mod) {
   "baslat" {
     Write-Host "=== Sayım Sami başlatılıyor ($($Ayar.magaza)) ===" -ForegroundColor Cyan
     try {
+      try { $ay = AnahtarYenile; if ($ay) { Gunluge $ay; Write-Host "✓ Köprü anahtarı yenilendi (bu bilgisayarda saklı; ekrana yazılmaz)." -ForegroundColor Green } }
+      catch { Gunluge "anahtar yenilenemedi: $($_.Exception.Message)" }
       Write-Host "İlk gönderim yapılıyor (biraz sürebilir)..."
       $r = Esitle -Zorla
       Write-Host "✓ $r" -ForegroundColor Green
       Gunluge "baslat: $r"
     } catch {
       Write-Host "✗ Gönderilemedi: $($_.Exception.Message)" -ForegroundColor Red
-      Write-Host "Köprü anahtarını Cloudflare'e girdiğinizden emin olun (KOPRU_$($Ayar.magaza))."
+      Write-Host "Bu ekranın fotoğrafını Patron'a gönderin."
       Bekle; exit 1
     }
     $eylem = New-ScheduledTaskAction -Execute "wscript.exe" -Argument ('"' + (Join-Path $Klasor "sami.vbs") + '"')
@@ -1045,6 +1084,8 @@ switch ($Mod) {
       Write-Host "Görev: $($gorev.State)  ·  son çalışma: $($bilgi.LastRunTime)  ·  sonuç: $($bilgi.LastTaskResult)  ·  sıradaki: $($bilgi.NextRunTime)"
     } catch { Write-Host "✗ Görev YOK (baslat.bat çalıştırılmalı)." -ForegroundColor Red }
     Write-Host "Şifre kaydı: $(if (Test-Path $GizliDosya) { 'var ✓' } else { 'YOK ✗ (kurulum.bat gerekli)' })"
+    $ayDosya = Join-Path $VeriKlasoru "anahtar-yeni-$($Ayar.magaza).txt"
+    Write-Host "Köprü anahtarı: $(if (Test-Path $ayDosya) { 'yenilendi ✓' } else { 'eski (yenilenmesi bekleniyor)' })  ·  mod: $(if ($SADECE_STOK) { 'sadece stok' } else { 'stok + satış + cari + ciro' })"
     Write-Host ""
     Write-Host "Günlüğün son satırları:"
     if (Test-Path $Gunluk) { Get-Content $Gunluk -Encoding UTF8 -Tail 15 | ForEach-Object { Write-Host "  $_" } } else { Write-Host "  (günlük yok)" }
@@ -1066,6 +1107,9 @@ switch ($Mod) {
         if ($yeniSurum) { Gunluge "kendini güncelledi: $SURUM → $yeniSurum (bir sonraki çalışmada yeni sürüm)" }
       }
     } catch { Gunluge "güncelleme denenemedi: $($_.Exception.Message)" }
+    # Köprü anahtarı bir kez yenilenir (hata olursa eski anahtarla devam; sonraki çalışmada yeniden denenir)
+    try { $ay = AnahtarYenile; if ($ay) { Gunluge $ay } }
+    catch { Gunluge "anahtar yenilenemedi: $($_.Exception.Message)" }
     try { $r = Esitle; if ($r -ne "saat dışı") { Gunluge $r } }
     catch { Gunluge "HATA: $($_.Exception.Message)" }
     finally { $kilit.ReleaseMutex() }

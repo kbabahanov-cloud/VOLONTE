@@ -496,7 +496,12 @@ test("KANAL: gönderim yarıda kalmışsa aynı model İKİNCİ KEZ gitmez (payl
 test("ESKİ YOLLAR KAPALI (yeni düzende): eski Kemal'in dış adresi, zamanlı işleri ve Telegram çıkışı çalışmaz; zamanlı iş sadece yeni Kemal'i çalıştırır", async () => {
   const t = ortam({ kv: { kanal: { id: ESKI_KANAL, kullanici: "Volonteroseoffical" } } });
   t.env.WEBHOOK_SECRET = "gizli"; t.env.ALLOWED_IDS = "777"; t.env.MURAT_ID = "777";
-  for (const [yol, baslik] of [["/telegram", { "X-Telegram-Bot-Api-Secret-Token": "gizli" }], ["/kopru", {}], ["/kopru/satis", {}], ["/ofis-sohbet", {}]]) {
+  // Mağaza köprüsünün kapısı (Patron, 29 Aralık 2026 akşam) tek istisnadır: anahtarsız açılmaz, para kayıtlarını almaz (ayrıntı: test-kapi.mjs).
+  for (const [yol, baslik, beklenen] of [["/kopru", {}, 403], ["/kopru", { "X-Magaza": "VOLONTE" }, 401], ["/kopru/satis", { "X-Magaza": "VOLONTE", Authorization: "Bearer yanlis" }, 401], ["/kopru", { "X-Magaza": "BLACKROSE", Authorization: "Bearer x" }, 403]]) {
+    const r = await worker.fetch(new Request(`https://kemal.test${yol}`, { method: "POST", headers: baslik, body: JSON.stringify({ urunler: [{ kod: "3394", ad: "X", adet: 1 }] }) }), t.env);
+    assert.equal(r.status, beklenen, `${yol} ${JSON.stringify(baslik)}`);
+  }
+  for (const [yol, baslik] of [["/telegram", { "X-Telegram-Bot-Api-Secret-Token": "gizli" }], ["/kopru/baska", {}], ["/ofis-sohbet", {}]]) {
     const r = await worker.fetch(new Request(`https://kemal.test${yol}`, { method: "POST", headers: baslik, body: JSON.stringify({ update_id: 1, message: { message_id: 1, date: T0, chat: { id: 777, type: "private" }, from: { id: 777 }, text: "/paylas 3394" } }) }), t.env);
     assert.equal(r.status, 404, yol);
   }

@@ -18,6 +18,7 @@ export const BEKLESIN_STOK_GUN = 7;
 import { sha256 } from "./sha256.js";
 import { MARKA_KARARLARI } from "./kurallar.js";
 import { defterKur, satirEksigi } from "./defter-mantik.js";
+import { kapiTablolari, kapiIslem, yedekAl, yedekOku } from "./kopru-kapi.js"; // mağaza köprüsü kapısı (Patron, 29 Aralık 2026 akşam)
 
 export const stokKodu = (kod) => String(kod || "").trim().toUpperCase();
 // İndirimli mal kodları (kullanıcı kararı 30 Ekim): 2000 = CRY'den toplu alınan indirimli malların ortak kodu, gerçek model
@@ -78,6 +79,7 @@ export class StokDeposu {
   constructor(sql) {
     this.sql = sql;
     for (const t of TABLOLAR) this.sql.exec(t);
+    kapiTablolari(this.sql); // köprü kapısının sayaç ve yedek tabloları
     // Köprü: "son" = son temas (her gönderim), "degisim" = son değişiklikli gönderim, "kalp" = son boş gönderim
     // (yeni köprünün "çalışıyorum" sinyali). Eski tabloya sütun ekler; kayıtlara dokunmaz.
     for (const sutun of ["degisim", "kalp"]) {
@@ -768,6 +770,8 @@ export class StokDO {
     if (yol === "/haftalik-liste") return cevap(d.haftalikListe({ bugun: g.bugun, simdi: Number(g.simdi) || Math.floor(Date.now() / 1000) })); // 13 Kasım (B1): sadece okuma
     if (yol === "/celal-liste") return cevap(d.celalListe());
     if (yol === "/magaza-liste") return cevap(d.magazaListe(g.magaza)); // Sami (kural 103): sadece okur, tek mağaza
+    if (yol === "/kapi") return cevap(kapiIslem(d, g)); // mağaza köprüsü kapısı: sadece VOLONTE stoğu (kopru-kapi.js)
+    if (yol === "/magaza-yedek") { yedekAl(d, g.magaza, g.etiket, Math.floor(Number(g.simdi) || Date.now() / 1000)); return cevap(yedekOku(d, g.magaza, g.etiket)); } // yedek: bir kez alınır, üstüne yazılmaz
     return new Response("?", { status: 404 });
   }
 }

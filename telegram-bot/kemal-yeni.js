@@ -17,6 +17,7 @@
 //  • Telegram'ı dakikada bir kendisi yoklar (getUpdates); botun dışarıya açık adresi yoktur.
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır, grup Patron hesabı botu ekleyince bağlanır (ortak depoda durur).
 import { duzenAcik, isKapisi, venomKapisi, defterKural, venomaBildir, emirOku, emirGecerli, emirKapisi, emirYedek, emirKapsar } from "./yeni-duzen.js";
+import { kopruYedegi } from "./kopru-kapi.js";
 import { grupYazisiCoz, renkCevir, altYaziGrup, modelYazisi as kayitYazisi, modelRenkleri, yaziOzeti, kanalLint, kanalDugmeleri, albumNotu, dugmeDenetimi, dugmeAdlari, paylasimZamani, bugunNormal, geceModu, ozelModu, paylasimKilidi, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
 import { claudeVar } from "./ai-istemci.js";
 import { kitapKesin } from "./kitap.js";
@@ -943,6 +944,7 @@ async function nabiz(env, simdi, v) {
 // ---------- dakikalık tur ----------
 export async function yeniKemalZamanli(env, simdi = Math.floor(Date.now() / 1000)) {
   if (!duzenAcik(env)) return { durum: "eski düzen" };
+  await kopruYedegi(env, simdi); // mağaza köprüsü kapısı: 18.12 stok kaydının yedeği (bir kez; Kemal durdurulmuş olsa da alınır)
   if (!String(env.BOT_TOKEN || "").trim()) return nabiz(env, simdi, { durum: "anahtar yok" });
   if (await durdurulduMu(env, "kemal")) return nabiz(env, simdi, { durum: "durduruldu" });
   const kapi = await isKapisi(env, "kemal", "grup_fotograf_alma", { simdi }); // OKUMADAN İŞ YOK: kitap okunamıyorsa Telegram'a hiç gidilmez

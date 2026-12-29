@@ -2,7 +2,8 @@
 # Kemal'i (volonte-asistan) Cloudflare'e yükler — YENİ DÜZEN (28 Aralık 2026, kitap kural 101–124): test → paket → yükleme → doğrulama → dakikalık tur.
 #  • Gizli anahtarlar (BOT_TOKEN vb.) korunur; bu betik hiçbirini okumaz, yazmaz.
 #  • Kişi / grup / kanal kimliği BAĞLANMAZ: yeni Kemal Patron'u tek seferlik eşleşme koduyla, grubu Patron hesabı botu ekleyince tanır.
-#  • Dış adres AÇILMAZ: Kemal Telegram'ı dakikada bir kendisi yoklar.
+#  • Dış adresi bu betik AÇMAZ, KAPATMAZ: Kemal Telegram'ı dakikada bir kendisi yoklar. Dış adres sadece mağaza köprüsünün kapısı için
+#    açılır (Patron, 29 Aralık 2026 akşam; scripts/kopru-kapisi.sh): pakette köprü kapısı dışındaki HER yol 404'tür (paket testi bakar).
 #  • Venom bağlantısı VARDIR (kural 109): her kanal paylaşımı Venom'un kapısına sorulur; Venom cevap vermezse paylaşım yapılmaz.
 #    Başka hiçbir bota (Selin, Sami, Pelin) bağlantı yoktur.
 #  • Site deposu (SITE) BAĞLIDIR (28 Aralık gece, kural 119): Selin'in site adımı Kemal'in turunda koşar — gruptaki fotoğrafı
@@ -19,6 +20,10 @@ npm run build:kemal >/dev/null
 sed 's#from "./worker.js"#from "./dist/worker.js"#; s#import("./worker.js")#import("./dist/worker.js")#' test.mjs > test-dist.mjs
 node --test test-dist.mjs >/dev/null 2>&1 || { rm -f test-dist.mjs; echo "PAKET TESTİ GEÇMEDİ"; exit 1; }
 rm -f test-dist.mjs
+# Köprü kapısı paket testi: pakette kapı dışındaki her yol 404; kapı sadece VOLONTE stoğunu anahtarla alır (dış adres açıkken tek yol budur).
+sed 's#from "./worker.js"#from "./dist/worker.js"#' test-kapi.mjs > test-kapi-dist.mjs
+node --test test-kapi-dist.mjs >/dev/null 2>&1 || { rm -f test-kapi-dist.mjs; echo "KÖPRÜ KAPISI PAKET TESTİ GEÇMEDİ"; exit 1; }
+rm -f test-kapi-dist.mjs
 HESAP=9b7e7d56c7c591fb6c69d2e372b04e27
 KV=cd4cd47b965142c6859bf702510166bb
 SITE_KV=497195cb9296440dadfee039f2d12c9d # "volonte-site"
@@ -59,7 +64,7 @@ for bekle in 0 4 8 16; do
 done
 rm -f "$META"
 [[ "$sonuc" == True* ]] || { echo "YÜKLENEMEDİ"; exit 1; }
-# Doğrulama: yeni düzen bağlı, Venom kapısı bağlı, eski kimlik ve başka bot bağlantısı yok, dış adres kapalı. Tutmazsa dakikalık tur AÇILMAZ.
+# Doğrulama: yeni düzen bağlı, Venom kapısı bağlı, eski kimlik ve başka bot bağlantısı yok. Tutmazsa dakikalık tur AÇILMAZ.
 curl -sS "$API/settings" | python3 -c '
 import sys, json
 b = {x["name"]: x for x in json.load(sys.stdin)["result"]["bindings"]}
@@ -76,7 +81,8 @@ if yasak: sorun.append("eski bağlantı duruyor: " + ", ".join(sorted(yasak)))
 if sorun: sys.exit("DOĞRULAMA TUTMADI: " + "; ".join(sorun))
 print("doğrulama: yeni düzen bağlı; Venom kapısı bağlı; eski kimlik ve başka bot bağlantısı yok")
 '
-curl -sS "$API/subdomain" | python3 -c 'import sys,json;d=json.load(sys.stdin)["result"];print("dış adres açık mı:", d.get("enabled"));sys.exit(1 if d.get("enabled") else 0)' || { echo "DIŞ ADRES AÇIK — dakikalık tur açılmadı"; exit 1; }
+# Dış adres: açıksa sadece mağaza köprüsünün kapısı içindir (yukarıdaki paket testi kapı dışındaki her yolun 404 olduğunu doğruladı).
+curl -sS "$API/subdomain" | python3 -c 'import sys,json;d=json.load(sys.stdin)["result"];print("dış adres:", "AÇIK — sadece mağaza köprüsü kapısı (scripts/kopru-kapisi.sh)" if d.get("enabled") else "kapalı (köprü kapısı da kapalı)")'
 curl -sS -X PUT "$API/schedules" -H "content-type: application/json" -d '[{"cron":"* * * * *"}]' | python3 -c 'import sys,json;d=json.load(sys.stdin);print("dakikalık tur:", d["success"], [s["cron"] for s in d["result"]["schedules"]])'
 # Durdurma kaydı açık kalmış mı (ders 101): bot "uyandırıldı" sanılıp sessizce durmasın.
 scripts/durdurma-kontrol.sh kemal

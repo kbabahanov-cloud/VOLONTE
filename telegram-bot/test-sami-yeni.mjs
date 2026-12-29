@@ -8,7 +8,7 @@ import { StokDO, CELAL_KODLAR as DEPO_CELAL } from "./stok.js";
 import { kitapSurumu, kuralSayisi, kitapBellegiSil, kuralMetni, isTablosu } from "./kitap.js";
 import { _durOnbellekSifirla } from "./durdurma.js";
 import { CALISAN_BOTLAR, ACIK_BOTLAR, STOK_BOTLARI, isKurali } from "./yeni-duzen.js";
-import { MAGAZA, STOK_KAYDI, NABIZ_KAYDI, ESKI_SN, CELAL_KODLAR, stokListesi, stokYazisi, veriBasligi, samiZamanli } from "./sami-yeni.js";
+import { MAGAZA, STOK_KAYDI, NABIZ_KAYDI, ESKI_SN, YENILE_SN, CELAL_KODLAR, stokListesi, stokYazisi, veriBasligi, veriEski, samiZamanli } from "./sami-yeni.js";
 import giris from "./sami-yeni-giris.js";
 
 const kitap = readFileSync(new URL("../KURALLAR-PATRON.md", import.meta.url), "utf8");
@@ -156,4 +156,27 @@ test("KOD: yeni Sami'de Telegram, yapay zekâ, dış adres, eski Sami kodu ve st
     assert.doesNotMatch(kod, /\/yaz\b|\/karar|\/gizle|\/satis-yaz|\/ayar-yaz|\/kuyruk-ekle|BLACKROSE|Black Rose/i, dosya);
   }
   assert.equal(MAGAZA, "VOLONTE");
+});
+
+test("2 SAAT KURALI (Patron, 29 Aralık akşam): veri 2 saatten eskiyse \"ESKİ VERİ\"; yaş bakıldığı ana göre; köprü \"çalışıyorum\" dedikçe kayıt en çok 30 dakikada bir yenilenir, defter dolmaz", async () => {
+  assert.equal(ESKI_SN, 2 * 3600);
+  const ham = (son) => ({ magaza: "VOLONTE", kopru: { son, degisim: T0, adet: 1 }, urunler: [{ kod: "5079", ad: "5079", adet: 20 }] });
+  const l = stokListesi(ham(T0), T0 + 60, null);
+  assert.equal(l.veri.eski, false); assert.equal(veriBasligi(l), "Veri taze — mağaza bilgisayarından son veri 29.12.2026 16:00.");
+  // aynı kayıt 3 saat sonra okunursa başlık "ESKİ VERİ" olur (kayıt yeniden yazılmamış olsa da)
+  assert.equal(veriEski(l, T0 + 2 * 3600 - 1), false); assert.equal(veriEski(l, T0 + 2 * 3600 + 1), true);
+  assert.equal(veriBasligi(l, T0 + 3 * 3600 + 5), "ESKİ VERİ — mağaza bilgisayarından son veri 29.12.2026 16:00 (3 saat önce). Kesin stok DEĞİL.");
+  assert.match(stokYazisi(l, { simdi: T0 + 3 * 86400 }), /^ESKİ VERİ[^\n]*\(3 gün önce\)/); assert.match(stokYazisi(l, { simdi: T0 + 600 }), /^Veri taze/);
+  // tur: köprü 5 dakikada bir boş gönderim yapar (stok aynı) → kayıt ve defter her turda yazılmaz
+  const o = ortam(); await veriYukle(o, T0);
+  await samiZamanli(o.env, T0 + 60);
+  const satir = async () => (await o.defter()).filter((x) => x.startsWith("sami:")).length;
+  assert.equal(await satir(), 1); assert.equal(o.kv(STOK_KAYDI).veri.eski, false);
+  for (const dk of [10, 20]) { await o.iste("/yaz", { magaza: "VOLONTE", simdi: T0 + dk * 60, urunler: [] }); o.yazilan.length = 0; const n = await samiZamanli(o.env, T0 + dk * 60 + 30); assert.ok(!o.yazilan.includes(STOK_KAYDI), `${dk}. dakika`); assert.equal(n.eski, false); }
+  await o.iste("/yaz", { magaza: "VOLONTE", simdi: T0 + YENILE_SN + 60, urunler: [] }); o.yazilan.length = 0; await samiZamanli(o.env, T0 + YENILE_SN + 90);
+  assert.ok(o.yazilan.includes(STOK_KAYDI), "30 dakika sonra kayıt yenilenir"); assert.equal(o.kv(STOK_KAYDI).veri.son, T0 + YENILE_SN + 60);
+  assert.equal(await satir(), 1, "stok değişmedikçe deftere yeni satır yazılmaz");
+  // bilgisayar kapandı: 2 saat sonra nabız "eski" der, kayıt "ESKİ VERİ" olarak yenilenir (deftere bir satır)
+  const n = await samiZamanli(o.env, T0 + YENILE_SN + 60 + ESKI_SN + 120);
+  assert.equal(n.eski, true); assert.equal(o.kv(STOK_KAYDI).veri.eski, true); assert.equal(await satir(), 2);
 });

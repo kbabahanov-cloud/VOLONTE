@@ -16,7 +16,8 @@ import { siteKaydi, siteYaziOzeti } from "./site-yazi.js";
 import { yeniKemalZamanli, ykYaz } from "./kemal-yeni.js";
 import { pelinIsleri } from "./pelin-uretim.js";
 import { yeniVenomZamanli, venomIsKapisiYeni, yvOku, yvYaz, tg as venomTg, tgDosya as venomTgDosya, MODEL, CEKIRDEK, ARACLAR, temizle, YENI_DUZEN_BASI, STOK_SORUSU } from "./venom-yeni.js";
-import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokListesi, stokYazisi } from "./sami-yeni.js";
+import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokListesi, stokYazisi, CANLI_BASI } from "./sami-yeni.js";
+import { KAPI_KV } from "./kopru-kapi.js";
 
 const kitap = readFileSync(new URL("../KURALLAR-PATRON.md", import.meta.url), "utf8");
 const dersler = readFileSync(new URL("../DERSLER.md", import.meta.url), "utf8");
@@ -320,7 +321,7 @@ test("SAMİ (Patron, 29 Aralık akşam — kural 103): kendi botu yok; stok list
   assert.ok(o.g.every((m) => m.chat_id === PATRON.id), "stok listesi Patron'dan başkasına gitti");
   assert.ok((await o.defter()).some((x) => x.startsWith("Patron'a Sami'nin stok listesi yazıldı (kayıttan aynen, yapay zekâsız)") && /kural 103/.test(x)));
   // 2) beyin stok kaydını araçtan okur: araç yazısı kaydın aynısıdır; tek model de sorulabilir
-  assert.ok(ARACLAR.some((a) => a.name === "stok_listesi")); assert.match(CEKIRDEK, /Sami 29 Aralık akşamından beri SADECE stok okur \(kural 103\)/); assert.match(CEKIRDEK, /veri eskiyse cevabın "ESKİ VERİ" ve tarihle başlasın/);
+  assert.ok(ARACLAR.some((a) => a.name === "stok_listesi")); assert.match(CEKIRDEK, /Sami 29 Aralık akşamından beri SADECE stok okur \(kural 103\)/); assert.match(CEKIRDEK, /veri 2 saatten eskiyse cevabın "ESKİ VERİ" ve tarihle başlasın/);
   o.cevaplar.push({ arac: "stok_listesi" }, { arac: "stok_listesi", girdi: { kod: "5079" } }, { arac: "defter_oku", girdi: { bot: "sami" } }, { text: "ESKİ VERİ (18.12.2026 14:58): 5079 stokta 20 adet görünüyor." });
   o.ozel(PATRON, "5079 stokta var mı?"); await o.tur(T0 + 120);
   const sonuc = (i) => o.claude[i].govde.messages.at(-1).content[0].content;
@@ -1464,4 +1465,43 @@ test("PELİN AKIŞI UÇTAN UCA (Patron, 29 Aralık sabah): askı fotoğrafı →
   assert.ok((await o.defter()).some((x) => x.startsWith("6403 kanal paylaşımı kapıdan geçti (Kemal → t.me/volonte_official) — neden: Patron Pelin'in önizlemesini onayladı (kaynak: Pelin'in onaylı çekimi)")));
   assert.equal((await yvOku(o.env, "yv:kartlar"))["6403"].pelin, `6403:${oz2}`);
   assert.equal(fal.post.length, 4, "akış boyunca fazladan üretim isteği gitti");
+});
+
+test("MAĞAZA KÖPRÜSÜ HABERLERİ (Patron, 29 Aralık akşam): ilk canlı veride TEK mesaj (yapay zekâsız); mağaza açıkken 2 saat veri yoksa günde en fazla bir kez haber", async () => {
+  const o = ortam();
+  await o.kur();
+  const VERI = Date.UTC(2026, 11, 18, 11, 58) / 1000, urunler = [{ kod: "600", ad: "600 M", adet: 96 }, { kod: "5079", ad: "5079 CELAL", adet: 20, tedarikci: "CELAL" }, { kod: "6431", ad: "6431", adet: 12 }];
+  const kayit = async (son, okundu) => o.env.KAYIT.put(STOK_KAYDI, JSON.stringify(stokListesi({ magaza: "VOLONTE", kopru: { son, degisim: son, adet: 3 }, urunler }, okundu, null)));
+  const haber = () => gidenler(o.g, PATRON.id).map((m) => m.text).filter((x) => /Canlı stok|Mağaza bilgisayarı/.test(x));
+  // 1) eski veri (18.12): mesaj yok — ilk gün "veri gelmiyor" haberi de yazılmaz
+  await kayit(VERI, CANLI_BASI + 60); await o.tur(CANLI_BASI + 120);
+  assert.deepEqual(haber(), []);
+  // 2) ilk canlı veri: Sami okudu → tek mesaj, sayılar kayıttan, yapay zekâ çağrısı yok
+  const CANLI = CANLI_BASI + 600; // 29.12.2026 17:03
+  await kayit(CANLI, CANLI + 5); await o.tur(CANLI + 60);
+  assert.deepEqual(haber(), [], "Sami'nin okuması gönderimden hemen sonraysa (ilk eşitleme bitmemiş olabilir) beklenir");
+  await kayit(CANLI, CANLI + 240); await o.tur(CANLI + 300);
+  assert.deepEqual(haber(), ["Canlı stok geldi: 29.12.2026 17:03, 3 model, 128 adet"]);
+  assert.equal(o.claude.length, 0);
+  assert.ok((await o.defter()).some((x) => x.startsWith("İlk canlı stok Patron'a yazıldı (29.12.2026 17:03, 3 model, 128 adet)") && /kural 110/.test(x)));
+  await o.tur(CANLI + 400); await kayit(CANLI + 900, CANLI + 1000); await o.tur(CANLI + 1100);
+  assert.equal(haber().length, 1, "canlı stok mesajı bir kez yazılır");
+  // 3) ertesi gün (çarşamba) bilgisayar açılmadı: 09:00'dan 2 saat sonra TEK haber; aynı gün ikinci kez yazılmaz
+  const g30 = Date.UTC(2026, 11, 30, 0, 0) / 1000 - 3 * 3600; // 30.12 00:00 İstanbul
+  await o.tur(g30 + 10.5 * 3600); assert.equal(haber().length, 1, "2 saat dolmadan haber yok");
+  await o.tur(g30 + 11.2 * 3600);
+  assert.equal(haber().length, 2); assert.match(haber()[1], /^Mağaza bilgisayarından 2 saattir stok verisi gelmiyor\. Son geçerli veri: 29\.12\.2026 17:18\. Bilgisayar kapalı ya da uykuda olabilir/);
+  await o.tur(g30 + 15 * 3600); await o.tur(g30 + 19 * 3600);
+  assert.equal(haber().length, 2, "günde en fazla bir kez");
+  // 4) veri gelmeye devam ederse haber yok; hafta sonu izlenmez
+  const g31 = g30 + 86400; await kayit(g31 + 11 * 3600, g31 + 11 * 3600 + 60); await o.tur(g31 + 12 * 3600);
+  assert.equal(haber().length, 2);
+  const cts = g30 + 3 * 86400; await o.tur(cts + 14 * 3600); // 2 Ocak cumartesi
+  assert.equal(haber().length, 2, "hafta sonu sessizlik sayılmaz");
+  // 5) kapı gönderimi reddediyorsa (bozuk / yarım veri) sebep aynı tek mesajda söylenir
+  const pzt = g30 + 5 * 86400; // 4 Ocak pazartesi
+  await o.env.KAYIT.put(KAPI_KV, JSON.stringify({ red: { "anahtar yanlış": { n: 40, son: pzt + 11 * 3600 }, "çok fazla kart siliniyor": { n: 6, son: pzt + 11.4 * 3600 } } }));
+  await o.tur(pzt + 11.5 * 3600);
+  assert.equal(haber().length, 3); assert.match(haber()[2], /^Mağaza bilgisayarı stok gönderiyor ama kayda alınmıyor: çok fazla kart siliniyor\. Eski kayıt duruyor, üstüne yazılmadı\./);
+  assert.ok(o.g.filter((m) => m.metod === "sendMessage").every((m) => m.chat_id === PATRON.id), "haber Patron'dan başkasına gitmez");
 });
