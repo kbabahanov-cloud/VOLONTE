@@ -4,7 +4,8 @@
 //  • Kapı anahtarsız açılmaz. Eski anahtarı başkası da biliyor olabilir; bu yüzden mağaza bilgisayarı YENİ anahtarı kendi üretir,
 //    kapıya sadece özetini (SHA-256) bırakır ("/kopru/anahtar"). Anahtarın kendisi hiçbir kayda, dosyaya, rapora yazılmaz; bulutta
 //    sadece özeti durur. Yeni anahtar kurulunca eski anahtar hiçbir işe yaramaz. Eski anahtarla stok, yenisi kurulana kadar ve en geç
-//    ESKI_ANAHTAR_STOK_BITIS'e kadar kabul edilir (mağazada kimse elle iş yapmasın diye geçiş süresi).
+//    ilk kabul edilen gönderimden ESKI_ANAHTAR_STOK_SN (24 saat) sonrasına kadar kabul edilir (mağazada kimse elle iş yapmasın diye
+//    geçiş süresi). Süre ilk gönderimle başlar: bilgisayar günler sonra açılsa da ilk gönderim kabul edilir, kilitlenme olmaz.
 //  • Bozuk, boş ya da yarım gelen veri eski kaydın üstüne YAZILMAZ: gönderimin tamamı denetlenir, biri tutmazsa hiçbir satır yazılmaz.
 //    İlk yazımdan önce mağazanın o anki kaydının yedeği alınır (18.12 kaydı).
 //  • Stok soruları, eksik listesi, repete, SOLD OUT kapalıdır (kural 103, 104): kapı "karar" tablosuna dokunmaz, kimseye soru çıkmaz.
@@ -15,7 +16,7 @@ export const KAPI_MAGAZA = "VOLONTE";
 export const YEDEK_ETIKET = "2026-12-18"; // kapı açılmadan önceki son kayıt (mağazadan son veri 18.12.2026 14:58)
 export const YEDEK_KV = "yedek:2026-12-29-aksam:stok-volonte-18-12"; // aynı yedeğin fiyatsız kopyası (ortak kayıt; Claude Code buradan okur)
 export const KAPI_KV = "kapi:durum"; // kapının özeti (kim geldi, ne reddedildi) — anahtar ya da özet YOK
-export const ESKI_ANAHTAR_STOK_BITIS = Date.UTC(2026, 11, 30, 18, 0) / 1000; // 30.12.2026 21:00 (İstanbul)
+export const ESKI_ANAHTAR_STOK_SN = 24 * 3600; // eski anahtarla stok: ilk kabul edilen gönderimden sonra en çok 24 saat
 export const STOK_YOLU = "/kopru", SURUM_YOLU = "/kopru/surum", DOSYA_YOLU = "/kopru/dosya", ANAHTAR_YOLU = "/kopru/anahtar";
 export const PARA_YOLLARI = ["/kopru/satis", "/kopru/cari", "/kopru/ciro", "/kopru/gider-kesif"];
 export const KAPI_YOLLARI = [STOK_YOLU, SURUM_YOLU, DOSYA_YOLU, ANAHTAR_YOLU, ...PARA_YOLLARI];
@@ -134,7 +135,8 @@ export function kapiIslem(depo, g) {
     depo.ayarYaz("kapi:ozet", JSON.stringify(oz));
     return { durum, cevap, ...ek, kv: kvYaz ? { ...oz, anahtar: kayitliSon() } : null };
   };
-  const kayitliSon = () => { const k = anahtarOku(depo); return k ? { yenilendi: k.zaman } : { yenilendi: null, eskiAnahtarStokBitis: ESKI_ANAHTAR_STOK_BITIS }; };
+  const eskiBitis = () => (oz.kabul && oz.kabul.ilk ? oz.kabul.ilk + ESKI_ANAHTAR_STOK_SN : null); // süre ilk kabul edilen gönderimle başlar
+  const kayitliSon = () => { const k = anahtarOku(depo); return k ? { yenilendi: k.zaman } : { yenilendi: null, eskiAnahtarStokBitis: eskiBitis() }; };
   const red = (durum, neden) => {
     say(durum, neden);
     const ad = neden.replace(/\s*\([^)]*\)\s*$/, ""), r = (oz.red = oz.red || {});
@@ -169,7 +171,7 @@ export function kapiIslem(depo, g) {
     return bitir(200, null, { gec: true });
   }
   // ---- stok ----
-  if (!yeniUydu && simdi > ESKI_ANAHTAR_STOK_BITIS) return red(401, "eski anahtarın süresi doldu");
+  if (!yeniUydu && eskiBitis() && simdi > eskiBitis()) return red(401, "eski anahtarın süresi doldu");
   const d = govdeDenetimi(g.govde);
   if (d.hata) return red(422, d.hata);
   const mevcut = depo.tek("SELECT COUNT(*) AS n FROM urun WHERE magaza = ?", magaza).n;

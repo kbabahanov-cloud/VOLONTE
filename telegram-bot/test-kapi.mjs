@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { StokDO, StokDeposu } from "./stok.js";
 import { sha256 } from "./sha256.js";
-import { govdeDenetimi, kapiIslem, kopruKapisi, kopruYedegi, kapiYoluMu, yedekOku, KAPI_KV, YEDEK_KV, YEDEK_ETIKET, ESKI_ANAHTAR_STOK_BITIS, KAPI_YOLLARI, PARA_YOLLARI, ANAHTAR_YOLU } from "./kopru-kapi.js";
+import { govdeDenetimi, kapiIslem, kopruKapisi, kopruYedegi, kapiYoluMu, yedekOku, KAPI_KV, YEDEK_KV, YEDEK_ETIKET, ESKI_ANAHTAR_STOK_SN, KAPI_YOLLARI, PARA_YOLLARI, ANAHTAR_YOLU } from "./kopru-kapi.js";
 import worker from "./worker.js";
 
 const T0 = Date.UTC(2026, 11, 29, 14, 0) / 1000; // 29.12.2026 17:00 İstanbul
@@ -132,9 +132,15 @@ test("yeni anahtar: mağaza bilgisayarı özetini bırakır; sonra eski anahtar 
   assert.ok(!hepsi.includes(YENI) && !hepsi.includes(ESKI) && hepsi.includes(ozet));
 });
 
-test("eski anahtarla stok sadece geçiş süresinde; süre dolunca stok kapanır ama yeni anahtar yine kurulabilir", () => {
-  const d = depoKur(), gec = ESKI_ANAHTAR_STOK_BITIS + 60;
-  assert.equal(istek(d, { simdi: ESKI_ANAHTAR_STOK_BITIS - 60, govde: { urunler: [] } }).durum, 200);
+test("eski anahtarla stok sadece geçiş süresinde (ilk gönderimden sonra 24 saat); süre dolunca stok kapanır ama yeni anahtar yine kurulabilir", () => {
+  // bilgisayar günler sonra açılsa da ilk gönderim kabul edilir: süre ilk kabul edilen gönderimle başlar (kilitlenme olmaz)
+  const gecGelen = depoKur(), hafta = T0 + 7 * 86400;
+  assert.equal(istek(gecGelen, { simdi: hafta, govde: { urunler: [{ kod: "3001", ad: "MODEL 1", adet: 4 }] } }).durum, 200); assert.equal(adet(gecGelen, "3001"), 4);
+  assert.equal(istek(gecGelen, { simdi: hafta + ESKI_ANAHTAR_STOK_SN + 60, govde: { urunler: [] } }).durum, 401);
+  const d = depoKur(), gec = T0 + ESKI_ANAHTAR_STOK_SN + 60;
+  const ilk = istek(d, { simdi: T0, govde: { urunler: [] } });
+  assert.equal(ilk.durum, 200); assert.equal(ilk.kv.anahtar.eskiAnahtarStokBitis, T0 + ESKI_ANAHTAR_STOK_SN);
+  assert.equal(istek(d, { simdi: T0 + ESKI_ANAHTAR_STOK_SN - 60, govde: { urunler: [] } }).durum, 200);
   const r = istek(d, { simdi: gec, govde: { urunler: [{ kod: "3001", ad: "MODEL 1", adet: 3 }] } });
   assert.equal(r.durum, 401); assert.equal(r.cevap.neden, "eski anahtarın süresi doldu"); assert.equal(adet(d, "3001"), 11);
   assert.equal(istek(d, { yol: "/kopru/surum", simdi: gec, govde: { surum: "2026111405" } }).gec, true);
