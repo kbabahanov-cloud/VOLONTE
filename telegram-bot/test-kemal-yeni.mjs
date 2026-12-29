@@ -1137,3 +1137,53 @@ test("ÖZEL LİSTE ve PATRON EMRİ (29 Aralık sabah) — kurallar: özel düzen
   assert.deepEqual([emirKapsar(e, T0 - 1), emirKapsar(e, T0), emirKapsar(e, T0 + 1), emirKapsar(e, 0)], [true, false, false, false]);
   assert.deepEqual([emirYedek(e), emirYedek({ ...e, yedek: "kayit:" }), emirYedek({ ...e, yedek: "yedek:a b:" }), emirYedek({})], ["yedek:2026-12-29-sabah:", null, null, null]);
 });
+
+test("PATRON'UN GRUP SORUSU ve KIRPMA (29 Aralık sabah): aynı kodla gelen iki ayrı model gruba iki fotoğrafla BİR kez sorulur; kenarı kırpılacak fotoğrafın aslı ortak kayda bırakılır, kırpılmış hali Patron'un özeline yüklenip modelin fotoğrafıyla değişir (aslı durur, yazı aynı, eski onay düşer); yapay zekâ yok", async () => {
+  const t = ortam({ venom: venomOlur, kv: { "duzen:kanal": { acik: true, site: true, beklet: ["6404", "6424"] } } });
+  await t.kur();
+  t.foto(KAMIL, "Code : 6424 / Size 38-40", { foto: "FK", date: T0 - 70, mesaj: 350 });
+  albumFoto(t, 1, "Code : 6404 / Size 44-46-48-50"); albumFoto(t, 2, null, { video: "V2", kapak: "T2" }); albumFoto(t, 3, null); // 6404: iki ayrı elbise (1. ve 3. fotoğraf)
+  await t.tur(T0);
+  const ai0 = t.aiIstek.length, m04 = await t.model("6404"), m24 = await t.model("6424");
+  assert.equal(m04.medya.length, 3); assert.equal(m24.medya.length, 1);
+  const SORU = "6404: iki ayrı model aynı kodla gelmiş. Etikete bak, hangisinin kodu ne?";
+  const AYAR = { acik: true, site: true, beklet: ["6404", "6424"], soru: { 6404: { foto: [0, 2, 1], metin: SORU }, 9999: { foto: [0], metin: "x" } }, asil: ["6424", "9999"] };
+  await t.env.KAYIT.put("duzen:kanal", JSON.stringify(AYAR));
+  t.g.length = 0; t.indirilen.length = 0;
+  let r = await t.tur(T0 + 60);
+  assert.equal(r.hata, null);
+  // soru: gruba, modelin mesajına cevap olarak, SADECE sayılan fotoğraflarla (video sayılmaz)
+  const soru = gidenler(t.g, GRUP);
+  assert.deepEqual(soru.map((x) => [x.metod, x.media.map((y) => [y.type, y.media, y.caption]), x.reply_parameters.message_id]), [["sendMediaGroup", [["photo", m04.medya[0][1], SORU], ["photo", m04.medya[2][1], undefined]], m04.mesaj]]);
+  assert.equal(t.g.length, 1, "başka hiçbir yere bir şey gitmedi");
+  assert.ok((await t.defter()).some((x) => /^6404: Patron'un sorusu 2 fotoğrafla gruba soruldu — neden: şüpheli bilgi uydurulmaz, grupta Kamil'e sorulur — kural 115/.test(x)));
+  // fotoğrafın aslı ortak kayda bırakıldı
+  const u24 = m24.medya[0][2].u;
+  assert.ok(t.depo.get(`yk:asil:6424:${u24}`) instanceof ArrayBuffer); assert.deepEqual(t.indirilen, ["FK"]);
+  assert.deepEqual((await t.model("6424")).medya, m24.medya, "fotoğrafa dokunulmadı");
+  await t.tur(T0 + 120);
+  assert.equal(gidenler(t.g, GRUP).length, 1, "aynı soru ikinci kez gitmez"); assert.deepEqual(t.indirilen, ["FK"], "aslı ikinci kez indirilmez");
+  // kırpılmış dosya ortak kayda kondu → Kemal Patron'un özeline yükler ve fotoğrafı değiştirir
+  await t.onayla(T0 + 130); // eski kart onayı
+  t.depo.set("yk:kirpik:6424:1", new Uint8Array([255, 216, 255, ...new Array(1200).fill(7)]).buffer);
+  await t.env.KAYIT.put("duzen:kanal", JSON.stringify({ ...AYAR, kirp: { 6424: { [u24]: "yk:kirpik:6424:1", baska: "yk:kirpik:6424:2" }, 6404: { x: "yk:km:6404:x" } } }));
+  t.g.length = 0;
+  const istekler = [], asilFetch = globalThis.fetch;
+  globalThis.fetch = async (url, istek = {}) => { // yükleme çok parçalıdır (dosya): Telegram cevabını taklit et
+    if (istek.body instanceof FormData) { istekler.push({ url: String(url).split("/").pop(), chat: istek.body.get("chat_id"), caption: istek.body.get("caption"), boyut: istek.body.get("photo").size }); return Response.json({ ok: true, result: { message_id: 9900, photo: [{ file_id: "KK", file_unique_id: "UKK", width: 320, height: 300 }, { file_id: "KB", file_unique_id: "UKB", width: 590, height: 1050 }] } }); }
+    return asilFetch(url, istek);
+  };
+  r = await t.tur(T0 + 180);
+  globalThis.fetch = asilFetch;
+  assert.deepEqual(istekler, [{ url: "sendPhoto", chat: String(PATRON.id), caption: "6424 — kenarları kırpıldı (yapay zekâ yok, 0 $). Onay kartı Venom'dan gelecek.", boyut: 1203 }]);
+  const y24 = await t.model("6424"), idx = await ykOku(t.env, "yk:modeller");
+  assert.deepEqual(y24.medya.map((x) => [x[0], x[1], x[2].u]), [["f", "KB", "UKB"]]); assert.deepEqual(y24.medyaAsil, m24.medya, "aslı kayıtta durur");
+  assert.equal(y24.yazi, m24.yazi, "yazı aynı kalır"); assert.equal(t.aiIstek.length, ai0, "yapay zekâ çağrılmadı (0 $)");
+  assert.ok(idx["6424"].g >= T0 + 180 && (await ykOku(t.env, "yv:kartlar"))["6424"].zaman < idx["6424"].g, "fotoğraf değişti: eski onay kartı sayılmaz");
+  assert.ok(t.depo.get("yk:km:6424:UKB") instanceof ArrayBuffer, "onay kartı için yeni fotoğraf ortak kayda bırakıldı"); assert.equal(idx["6424"].kme, undefined);
+  assert.deepEqual((await t.model("6404")).medya, m04.medya, "başka adla verilen kayıt alınmaz");
+  assert.ok((await t.defter()).some((x) => /^6424: 1 fotoğraf kenarları kırpılmış haliyle değiştirildi \(yapay zekâ yok; aslı kayıtta duruyor\) — neden: Patron: kenarları yapay zekâsız kırp — kural 114/.test(x)));
+  await t.tur(T0 + 240);
+  assert.equal((await t.model("6424")).medya[0][1], "KB", "ikinci kez yüklenmez");
+  assert.equal(gidenler(t.g, KANAL).length, 0, "beklemedeki model kanala çıkmaz");
+});

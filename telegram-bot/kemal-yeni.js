@@ -677,6 +677,103 @@ async function patronRenkleri(c) {
     await defterKural(c.env, "kemal", `${kod} renk satırı Patron'un yazdığı renklerle yeniden kuruldu: ${renkler.join(", ")} (fotoğraf okutulmadı, cümle aynı)`, { kod, neden: "Patron: renkler tek paylaşımda birlikte yazılsın", kapi });
   }
 }
+// PATRON'UN GRUP SORUSU (29 Aralık sabah: "iki AYRI modele aynı kod yazılmış… grupta Kamil'e iki fotoğrafla sor"). Ortak ayarda
+// soru: { "6404": { foto: [0, 2], metin: "…" } }. Kemal modelin KAYITLI fotoğraflarından sayılanları gruba, modelin mesajına cevap olarak
+// atar; yazısı Patron'un sorusudur. Aynı soru BİR kez gider. Yapay zekâ yok; model silinmez, kaydı değişmez (kod tahmin edilmez).
+async function patronSorulari(c) {
+  const s = c.kanalAyar && c.kanalAyar.soru;
+  if (!s || typeof s !== "object" || !c.k.grup || c.k.grup.cikti) return;
+  const idx = await idxAl(c);
+  for (const kod of Object.keys(s).slice(0, 3)) {
+    const istek = s[kod] || {}, metin = String(istek.metin || "").trim().slice(0, 400), ozet = metin ? yaziOzeti(metin) : null;
+    if (!idx[kod] || !ozet || idx[kod].ps === ozet || (idx[kod].psh || 0) >= 3) continue;
+    const m = await ykOku(c.env, `yk:m:${kod}`, null);
+    const fotolar = [].concat(istek.foto || []).map((i) => ((m && m.medya) || [])[Number(i)]).filter((x) => x && x[0] === "f").slice(0, 4);
+    if (!m || !fotolar.length) continue;
+    const kapi = await isKapisi(c.env, "kemal", "kodsuz_foto_sorusu", { kod, simdi: c.simdi });
+    if (!kapi.izin) return;
+    const cevap = m.mesaj ? { reply_parameters: { message_id: m.mesaj, allow_sending_without_reply: true } } : {};
+    const r = fotolar.length === 1 ? await tg(c, "sendPhoto", { chat_id: c.k.grup.id, photo: fotolar[0][1], caption: metin, ...cevap })
+      : await tg(c, "sendMediaGroup", { chat_id: c.k.grup.id, media: fotolar.map((x, i) => ({ type: "photo", media: x[1], ...(i === 0 ? { caption: metin } : {}) })), ...cevap });
+    if (!r.ok) { idx[kod].psh = (idx[kod].psh || 0) + 1; c.idxDegisti = true; c.hata = `${kod}: gruba soru gitmedi: ${String(r.description || "").slice(0, 80)}`; continue; }
+    idx[kod].ps = ozet; delete idx[kod].psh; c.idxDegisti = true;
+    await defterKural(c.env, "kemal", `${kod}: Patron'un sorusu ${fotolar.length} fotoğrafla gruba soruldu`, { kod, neden: "şüpheli bilgi uydurulmaz, grupta Kamil'e sorulur", kapi });
+  }
+}
+// FOTOĞRAFIN ASLI ve KIRPILMIŞ HALİ (Patron, 29 Aralık sabah: "kenarları yapay zekâsız kırp (0 $), sonra kartını bana getir").
+// Kemal görüntü işlemez; kırpma oturumda yapay zekâsız yapılır. İki adım, ikisi de ortak ayardan:
+//  (1) asil: ["6424"] → modelin fotoğraflarının ASLI ortak kayda bırakılır (yk:asil:<kod>:<fotoğraf kimliği>, 7 gün). Sadece okur.
+//  (2) kirp: { "6424": { "<fotoğraf kimliği>": "yk:kirpik:6424:1" } } → Kemal kırpılmış dosyayı ortak kayıttan alır ve Patron'un özeline
+//      yükler (Telegram dosya kimliği ancak yüklenince oluşur; Patron da sonucu görür). Modelin o fotoğrafı yenisiyle değişir, aslı
+//      m.medyaAsil'de durur (hiçbir şey silinmez). Yazı ve okuma aynı kalır; fotoğraf değiştiği için eski onay kartı sayılmaz, yenisi gider.
+const jpegMi = (bayt) => { const b = new Uint8Array(bayt.slice(0, 3)); return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff; };
+async function tgFotoYukle(c, chat, bayt, caption) {
+  if (!patronMu(c, chat)) { c.reddedilen.push("fotoğraf yükleme → izinsiz hedef"); return { ok: false, description: "yükleme reddedildi: hedef tanınan Patron hesabı değil" }; }
+  if (c.gonderim >= TUR_GONDERIM) return { ok: false, description: "bu turun gönderim sınırı doldu" };
+  c.gonderim++;
+  const anahtar = String(c.env.BOT_TOKEN || "").trim(), f = new FormData();
+  f.append("chat_id", String(chat)); f.append("caption", String(caption).slice(0, 900)); f.append("disable_notification", "true");
+  f.append("photo", new Blob([bayt], { type: "image/jpeg" }), "foto.jpg");
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${anahtar}/sendPhoto`, { method: "POST", body: f });
+    return await r.json().catch(() => ({ ok: false, description: `HTTP ${r.status}` }));
+  } catch (e) { return { ok: false, description: String((e && e.message) || e).split(anahtar).join("***").slice(0, 120) }; }
+}
+export const asilAnahtari = (kod, u) => `yk:asil:${kod}:${u}`;
+async function asilBirak(c) {
+  const l = c.kanalAyar && c.kanalAyar.asil;
+  if (!Array.isArray(l) || !l.length) return;
+  const idx = await idxAl(c);
+  for (const kod of l.map(String).slice(0, 2)) {
+    if (!idx[kod] || idx[kod].son || idx[kod].asl) continue;
+    const m = await ykOku(c.env, `yk:m:${kod}`, null);
+    if (!m) continue;
+    const kapi = await isKapisi(c.env, "kemal", "grup_fotograf_alma", { kod, simdi: c.simdi });
+    if (!kapi.izin) return;
+    let n = 0, eksik = 0;
+    for (const x of (m.medya || []).filter((y) => y[0] === "f" && y[2] && y[2].u).slice(0, 10)) {
+      const i = await fotoIndir(c, x[1]);
+      if (i.hata) { eksik++; c.hata = `${kod}: fotoğrafın aslı alınamadı: ${i.hata}`; continue; }
+      await c.env.KAYIT.put(asilAnahtari(kod, x[2].u), i.bayt, { expirationTtl: 7 * 86400 }); n++;
+    }
+    if (eksik) continue; // sonraki turda yeniden denenir
+    idx[kod].asl = c.simdi; c.idxDegisti = true;
+    await defterKural(c.env, "kemal", `${kod}: ${n} fotoğrafın aslı kırpma için ortak kayda bırakıldı (fotoğrafa dokunulmadı)`, { kod, neden: "Patron: kenarları yapay zekâsız kırp", kapi });
+  }
+}
+async function kirpilmisAl(c) {
+  const k = c.kanalAyar && c.kanalAyar.kirp;
+  if (!k || typeof k !== "object") return;
+  const idx = await idxAl(c);
+  for (const kod of Object.keys(k).slice(0, 2)) {
+    if (!idx[kod] || idx[kod].son || (idx[kod].krh || 0) >= 3) continue;
+    const m = await ykOku(c.env, `yk:m:${kod}`, null);
+    if (!m) continue;
+    // sadece modelin ŞU ANKİ fotoğrafları değişir; değişen fotoğrafın kimliği artık kayıtta olmadığı için iş ikinci kez yapılmaz
+    const is = Object.entries(k[kod] || {}).filter(([u, ad]) => new RegExp(`^yk:kirpik:${kod}:[\\w-]{1,40}$`).test(String(ad)) && (m.medya || []).some((x) => x[0] === "f" && x[2] && x[2].u === u));
+    if (!is.length) continue;
+    const kapi = await isKapisi(c.env, "kemal", "grup_fotograf_alma", { kod, simdi: c.simdi });
+    if (!kapi.izin) return;
+    const hedef = patronlar(c).find((p) => String(p) !== String(c.k.grup && c.k.grup.ekleyen)) || patronlar(c)[0]; // Patron'un kendi hesabı; yoksa eldeki hesap
+    if (!hedef) { c.hata = `${kod}: kırpılmış fotoğraf yüklenemedi — tanınan Patron hesabı yok`; return; }
+    let n = 0;
+    for (const [u, ad] of is) {
+      const bayt = await c.env.KAYIT.get(ad, "arrayBuffer").catch(() => null);
+      if (!bayt || bayt.byteLength < 1000 || bayt.byteLength > FOTO_EN_FAZLA || !jpegMi(bayt)) { c.hata = `${kod}: kırpılmış fotoğraf kayıtta yok ya da bozuk`; break; }
+      const r = await tgFotoYukle(c, hedef, bayt, `${kod} — kenarları kırpıldı (yapay zekâ yok, 0 $). Onay kartı Venom'dan gelecek.`);
+      const yeni = r.ok && r.result ? medyaAl(r.result) : null;
+      if (!yeni) { c.hata = `${kod}: kırpılmış fotoğraf yüklenemedi: ${String(r.description || "cevap okunamadı").slice(0, 80)}`; break; }
+      if (!m.medyaAsil) m.medyaAsil = m.medya.map((x) => x.slice());
+      m.medya[m.medya.findIndex((x) => x[2] && x[2].u === u)] = [yeni[0], yeni[1], yeni[3] || null];
+      if (m.kart) delete m.kart[u];
+      n++;
+    }
+    if (!n) { idx[kod].krh = (idx[kod].krh || 0) + 1; c.idxDegisti = true; continue; }
+    await ykYaz(c.env, `yk:m:${kod}`, m);
+    idx[kod].g = c.simdi; idx[kod].kme = 1; delete idx[kod].krh; c.idxDegisti = true; c.listeYenile = true; // g: önceki onay kartı sayılmaz; kme: kart medyası yenilenir
+    await defterKural(c.env, "kemal", `${kod}: ${n} fotoğraf kenarları kırpılmış haliyle değiştirildi (yapay zekâ yok; aslı kayıtta duruyor)`, { kod, neden: "Patron: kenarları yapay zekâsız kırp", kapi });
+  }
+}
 async function kanalAdimi(c) {
   if (!c.kanalAcik || c.kilit.dur) return; // dur: Patron paylaşımı durdurdu ("paylaşım başlasın" diyene kadar)
   const d = c.d;
@@ -842,7 +939,7 @@ async function kemalTuru(env, simdi, kapi) {
   }
   if (c.degisti) { await ykYaz(env, "yk:durum", d); c.degisti = false; } // önce okunanlar kaydedilir: sonraki adım patlasa da aynı mesaj iki kez işlenmez
   if (c.kDegisti) { await ykYaz(env, "yk:kimlik", k); c.kDegisti = false; }
-  const adimlar = [["fotoğraflar", () => (k.grup && !k.grup.cikti ? albumleriBitir(c) : null)], ["kaldırma", () => kaldirmaAdimi(c)], ["renk düzeltmesi", () => patronRenkleri(c)], ["kanal", () => kanalAdimi(c)], ["site düğmesi", () => siteDugmesi(c)], ["yeni yazı", () => (k.grup && !k.grup.cikti ? yeniYazilar(c) : null)], ["alt yazı", () => (k.grup && !k.grup.cikti ? yazilariHazirla(c) : null)],
+  const adimlar = [["fotoğraflar", () => (k.grup && !k.grup.cikti ? albumleriBitir(c) : null)], ["kaldırma", () => kaldirmaAdimi(c)], ["renk düzeltmesi", () => patronRenkleri(c)], ["grup sorusu", () => patronSorulari(c)], ["fotoğrafın aslı", () => asilBirak(c)], ["kırpılmış fotoğraf", () => kirpilmisAl(c)], ["kanal", () => kanalAdimi(c)], ["site düğmesi", () => siteDugmesi(c)], ["yeni yazı", () => (k.grup && !k.grup.cikti ? yeniYazilar(c) : null)], ["alt yazı", () => (k.grup && !k.grup.cikti ? yazilariHazirla(c) : null)],
     ["site (Selin)", () => selinAdimi(c, { ykOku, ykYaz, idxAl, indir: fotoIndir })]];
   for (const [ad, adim] of adimlar) { try { await adim(); } catch (e) { c.hata = `${ad}: ${String((e && e.message) || e).slice(0, 100)}`; } }
   return bitir("çalışıyor");
