@@ -1494,6 +1494,7 @@ test("STOK KARTI DÖKÜMÜ (Patron, 29 Aralık akşam): istek başına TEK kısa
   ]);
   assert.equal(o.claude.length, 0);
   assert.ok((await o.defter()).some((x) => x.startsWith("Stok kartı dökümü Patron'a yazıldı (4 kart, 3 model, 128 adet)") && /kural 110/.test(x)));
+  assert.equal(JSON.parse(await o.env.KAYIT.get(DOKUM_ISTEK)).gonderildi, SON + 400, "gönderildiği istek kaydına işlenir (oturumdan doğrulanabilsin)");
   // aynı istek ikinci kez yazılmaz; yeni istek (yeni kimlik) yeni tek mesaj
   await o.tur(SON + 500); await o.tur(SON + 900); assert.equal(haber().length, 1);
   await o.env.KAYIT.put(DOKUM_ISTEK, JSON.stringify({ kimlik: "d2", foto: { hazir: 1, arsiv: 0, pelin: 0, bende: 0, yok: 1 } }));

@@ -452,6 +452,7 @@ async function kartDokumHaberi(c) {
   const kapi = await isKapisi(c.env, "venom", "sorun_arastirma", { simdi: an });
   if (kapi.izin && (await patronaYaz(c, kartDokumYazisi(l, istek, an)))) {
     c.d.dokum = String(istek.kimlik);
+    try { await c.env.KAYIT.put(DOKUM_ISTEK, JSON.stringify({ ...istek, gonderildi: an })); } catch { /* makbuz yazılamadıysa mesaj yine tek kalır: kimlik kayıtta */ }
     await defterKural(c.env, "venom", `Stok kartı dökümü Patron'a yazıldı (${stokSayisi(l.kart.toplam)} kart, ${stokSayisi(l.model)} model, ${stokSayisi(l.adet)} adet)`, { neden: "Patron: stok kartı dökümü tek kısa mesaj; sayılar Sami'nin kaydından", kapi });
   }
 }
