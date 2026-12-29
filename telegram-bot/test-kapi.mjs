@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { StokDO, StokDeposu } from "./stok.js";
 import { sha256 } from "./sha256.js";
-import { govdeDenetimi, kapiIslem, kopruKapisi, kopruYedegi, kapiYoluMu, yedekOku, KAPI_KV, YEDEK_KV, YEDEK_ETIKET, ESKI_ANAHTAR_STOK_SN, KAPI_YOLLARI, PARA_YOLLARI, ANAHTAR_YOLU } from "./kopru-kapi.js";
+import { govdeDenetimi, kapiIslem, kopruKapisi, kopruYedegi, kapiYoluMu, yedekOku, KAPI_KV, YEDEK_KV, YEDEK_ETIKET, ESKI_ANAHTAR_STOK_SN, KAPI_YOLLARI, PARA_YOLLARI, ANAHTAR_YOLU, KAPI_ACIK_YAZISI } from "./kopru-kapi.js";
 import worker from "./worker.js";
 
 const T0 = Date.UTC(2026, 11, 29, 14, 0) / 1000; // 29.12.2026 17:00 İstanbul
@@ -132,6 +132,15 @@ test("yeni anahtar: mağaza bilgisayarı özetini bırakır; sonra eski anahtar 
   assert.ok(!hepsi.includes(YENI) && !hepsi.includes(ESKI) && hepsi.includes(ozet));
 });
 
+test("ÇİFT GÖNDERİM: aynı kayıt iki kez (iki tetikten ya da eski bir kopyadan) gelse de stok iki kez sayılmaz — kapı adedi üstüne yazar, toplamaz", () => {
+  const d = depoKur(), govde = { urunler: [{ kod: "3001", ad: "MODEL 1", adet: 4 }, { kod: "3002", ad: "MODEL 2", adet: 7 }] };
+  for (const sn of [0, 67, 300, 367]) assert.equal(istek(d, { simdi: T0 + sn, govde }).durum, 200); // mağazadaki görevin iki ritmi
+  assert.equal(adet(d, "3001"), 4); assert.equal(adet(d, "3002"), 7);
+  assert.equal(d.tek("SELECT COUNT(*) AS n FROM urun WHERE magaza = 'VOLONTE' AND kod IN ('3001', '3002')").n, 2, "kart da çoğalmaz");
+  // Black Rose köprüsü aynı kayıtla gelirse hiçbir şey yazılmaz
+  assert.equal(istek(d, { magaza: "BLACKROSE", govde: { urunler: [{ kod: "3001", ad: "MODEL 1", adet: 90 }] } }).durum, 403); assert.equal(adet(d, "3001"), 4);
+});
+
 test("eski anahtarla stok sadece geçiş süresinde (ilk gönderimden sonra 24 saat); süre dolunca stok kapanır ama yeni anahtar yine kurulabilir", () => {
   // bilgisayar günler sonra açılsa da ilk gönderim kabul edilir: süre ilk kabul edilen gönderimle başlar (kilitlenme olmaz)
   const gecGelen = depoKur(), hafta = T0 + 7 * 86400;
@@ -170,7 +179,14 @@ test("giriş dosyası: kapı dışında hiçbir yol yok; anahtar hiçbir kayda y
   const o = ortam(), asil = globalThis.fetch, disari = [];
   globalThis.fetch = async (u) => { disari.push(String(u)); return new Response("{}"); };
   try {
-    assert.equal((await gonder(o, "/kopru", null, { method: "GET" })).status, 404);
+    // tarayıcı denemesi: düz "AÇIK" yazısı; veri yok, kayıt değişmez; denemenin yapıldığı (saat, ülke) ortak kayıtta görünür
+    const bak = await kopruKapisi(new Request("https://volonte-asistan.test/kopru", { cf: { country: "TR" } }), o.env, T0 - 60);
+    assert.equal(bak.status, 200); assert.equal(await bak.text(), KAPI_ACIK_YAZISI); assert.match(bak.headers.get("content-type"), /^text\/plain/);
+    assert.deepEqual(JSON.parse(o.kv.get(KAPI_KV)).bakis, { ilk: T0 - 60, n: 1, son: T0 - 60, ulke: "", kv: T0 - 60 });
+    await kopruKapisi(new Request("https://volonte-asistan.test/kopru"), o.env, T0 - 30);
+    assert.equal(JSON.parse(o.kv.get(KAPI_KV)).bakis.n, 1, "ortak kayıt her denemede yazılmaz (en çok 5 dakikada bir)");
+    assert.equal(JSON.parse(o.kv.get(KAPI_KV)).ilkIstek, undefined, "tarayıcı denemesi köprü isteği sayılmaz");
+    for (const yol of ["/kopru/surum", "/kopru/dosya", "/kopru/anahtar", "/kopru/satis", "/kopru/"]) assert.equal((await gonder(o, yol, null, { method: "GET" })).status, 404, yol);
     assert.equal((await gonder(o, "/kopru/baska", {})).status, 404);
     assert.equal((await gonder(o, "/kopru", { urunler: [] }, { anahtar: "" })).status, 401);
     assert.equal((await gonder(o, "/kopru", { urunler: [] }, { anahtar: "yanlis-anahtar" })).status, 401);
@@ -227,12 +243,14 @@ test("18.12 yedeği: kapı açılmadan önce bir kez alınır, ortak kayıttaki 
 
 test("Kemal'in bulut adresi: yeni düzende köprü kapısı dışında her yol kapalı (404)", async () => {
   const o = ortam();
-  for (const [method, yol] of [["POST", "/telegram"], ["GET", "/"], ["POST", "/ofis"], ["GET", "/kopru"], ["POST", "/kemal/guncelleme"], ["POST", "/stok"], ["POST", "/kopruX"]]) {
+  for (const [method, yol] of [["POST", "/telegram"], ["GET", "/"], ["POST", "/ofis"], ["GET", "/kopru/surum"], ["GET", "/koprux"], ["POST", "/kemal/guncelleme"], ["POST", "/stok"], ["POST", "/kopruX"]]) {
     const r = await worker.fetch(new Request(`https://volonte-asistan.test${yol}`, { method, body: method === "POST" ? "{}" : undefined }), o.env);
     assert.equal(r.status, 404, `${method} ${yol}`);
   }
   const r = await worker.fetch(new Request("https://volonte-asistan.test/kopru", { method: "POST", headers: { "X-Magaza": "VOLONTE", Authorization: `Bearer ${ESKI}` }, body: JSON.stringify({ urunler: [] }) }), o.env);
   assert.equal(r.status, 200);
+  const bak = await worker.fetch(new Request("https://volonte-asistan.test/kopru"), o.env);
+  assert.equal(bak.status, 200); assert.equal(await bak.text(), KAPI_ACIK_YAZISI);
   assert.equal(kapiYoluMu(new Request("https://x.test/kopru/satis")), true); assert.equal(kapiYoluMu(new Request("https://x.test/koprux")), false);
   // eski düzende (yeni düzen bağlı değilken) bu kapı devreye girmez
   assert.equal(KAPI_YOLLARI.length, 8);

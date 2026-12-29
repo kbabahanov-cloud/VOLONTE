@@ -17,6 +17,7 @@ export const YEDEK_ETIKET = "2026-12-18"; // kapı açılmadan önceki son kayı
 export const YEDEK_KV = "yedek:2026-12-29-aksam:stok-volonte-18-12"; // aynı yedeğin fiyatsız kopyası (ortak kayıt; Claude Code buradan okur)
 export const KAPI_KV = "kapi:durum"; // kapının özeti (kim geldi, ne reddedildi) — anahtar ya da özet YOK
 export const ESKI_ANAHTAR_STOK_SN = 24 * 3600; // eski anahtarla stok: ilk kabul edilen gönderimden sonra en çok 24 saat
+export const KAPI_ACIK_YAZISI = "VOLONTE stok kapısı: AÇIK\n"; // tarayıcıdan bakana görünen tek yazı
 export const STOK_YOLU = "/kopru", SURUM_YOLU = "/kopru/surum", DOSYA_YOLU = "/kopru/dosya", ANAHTAR_YOLU = "/kopru/anahtar";
 export const PARA_YOLLARI = ["/kopru/satis", "/kopru/cari", "/kopru/ciro", "/kopru/gider-kesif"];
 export const KAPI_YOLLARI = [STOK_YOLU, SURUM_YOLU, DOSYA_YOLU, ANAHTAR_YOLU, ...PARA_YOLLARI];
@@ -124,6 +125,15 @@ export function kapiIslem(depo, g) {
   const simdi = Math.floor(Number(g.simdi) || Date.now() / 1000), yol = String(g.yol || ""), magaza = kodDuz(g.magaza);
   const oz = ozetOku(depo), kayitli = anahtarOku(depo);
   let kvYaz = false;
+  if (g.bakis) {
+    // Tarayıcıdan elle deneme ("adres mağazadan açılıyor mu?"): anahtarsız, veri alınmaz, veri verilmez; sadece "kapıya ulaşıldı" diye sayılır.
+    const b = (oz.bakis = oz.bakis || { ilk: simdi, n: 0 });
+    b.n++; b.son = simdi; b.ulke = String(g.ulke || "").slice(0, 2);
+    const yaz = b.n === 1 || simdi - (b.kv || 0) >= 300; // ortak kayda en çok 5 dakikada bir
+    if (yaz) b.kv = simdi;
+    depo.ayarYaz("kapi:ozet", JSON.stringify(oz));
+    return { durum: 200, cevap: null, kv: yaz ? { ...oz, anahtar: { yenilendi: kayitli ? kayitli.zaman : null } } : null };
+  }
   if (!oz.ilkIstek) { oz.ilkIstek = simdi; kvYaz = true; }
   oz.sonIstek = simdi;
   const say = (durum, neden) => depo.sql.exec(
@@ -205,6 +215,12 @@ export const kapiYoluMu = (istek) => { try { const y = new URL(istek.url).pathna
 // Dışarıdan gelen köprü isteği. Kapının yolu değilse 404 (depoya hiç gidilmez). Anahtar hiçbir kayda yazılmaz.
 export async function kopruKapisi(istek, env, simdi = Math.floor(Date.now() / 1000)) {
   const yol = new URL(istek.url).pathname;
+  if (istek.method === "GET" && yol === STOK_YOLU && env.STOK) {
+    // Tarayıcı denemesi (Patron, 29 Aralık 2026: "Chrome'da açılacak adres ve ne görmesi gerektiği"): düz yazı, veri yok, anahtar yok.
+    const b = await depoIste(env, "/kapi", { bakis: true, simdi, ulke: (istek.cf && istek.cf.country) || "" }).catch(() => null);
+    if (b && b.kv && env.KAYIT) { try { await env.KAYIT.put(KAPI_KV, JSON.stringify(b.kv)); } catch { /* sonraki denemede yazılır */ } }
+    return new Response(KAPI_ACIK_YAZISI, { status: 200, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+  }
   if (istek.method !== "POST" || !KAPI_YOLLARI.includes(yol) || !env.STOK) return new Response("kapalı", { status: 404 });
   if (Number(istek.headers.get("content-length") || 0) > GOVDE_EN_FAZLA) return new Response("çok büyük", { status: 413 });
   const magaza = String(istek.headers.get("X-Magaza") || "").toUpperCase().slice(0, 24);

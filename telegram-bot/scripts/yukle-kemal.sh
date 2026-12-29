@@ -84,5 +84,7 @@ print("doğrulama: yeni düzen bağlı; Venom kapısı bağlı; eski kimlik ve b
 # Dış adres: açıksa sadece mağaza köprüsünün kapısı içindir (yukarıdaki paket testi kapı dışındaki her yolun 404 olduğunu doğruladı).
 curl -sS "$API/subdomain" | python3 -c 'import sys,json;d=json.load(sys.stdin)["result"];print("dış adres:", "AÇIK — sadece mağaza köprüsü kapısı (scripts/kopru-kapisi.sh)" if d.get("enabled") else "kapalı (köprü kapısı da kapalı)")'
 curl -sS -X PUT "$API/schedules" -H "content-type: application/json" -d '[{"cron":"* * * * *"}]' | python3 -c 'import sys,json;d=json.load(sys.stdin);print("dakikalık tur:", d["success"], [s["cron"] for s in d["result"]["schedules"]])'
+# Dış adres açıksa kapı her yüklemeden sonra DIŞARIDAN denenir (ders 103): "açık" Cloudflare'in işaretine bakılarak denmez.
+curl -sS "$API/subdomain" | python3 -c 'import sys,json;sys.exit(0 if json.load(sys.stdin)["result"].get("enabled") else 1)' && { sleep 3; scripts/kopru-kapisi.sh dene || true; }
 # Durdurma kaydı açık kalmış mı (ders 101): bot "uyandırıldı" sanılıp sessizce durmasın.
 scripts/durdurma-kontrol.sh kemal
