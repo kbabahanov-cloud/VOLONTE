@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "VOLONTE Telegram asistanı (Cloudflare Worker)",
   "scripts": {
-    "test": "node --test test.mjs test-selin.mjs test-depo.mjs test-sami.mjs test-uretim.mjs test-pelin.mjs test-venom.mjs test-zincir.mjs test-kitap.mjs test-eleman.mjs test-duzen.mjs test-kemal-yeni.mjs test-venom-yeni.mjs test-site.mjs test-pelin-yeni.mjs",
+    "test": "node --test test.mjs test-selin.mjs test-depo.mjs test-sami.mjs test-uretim.mjs test-pelin.mjs test-venom.mjs test-zincir.mjs test-kitap.mjs test-eleman.mjs test-duzen.mjs test-kemal-yeni.mjs test-venom-yeni.mjs test-site.mjs test-pelin-yeni.mjs test-sami-yeni.mjs",
     "build": "esbuild worker.js --bundle --format=esm --platform=browser --conditions=workerd,worker,browser --target=es2022 --minify-syntax --minify-whitespace --outfile=dist/worker.js",
     "build:kemal": "esbuild kemal-giris.js --bundle --format=esm --platform=browser --conditions=workerd,worker,browser --target=es2022 --minify-syntax --minify-whitespace --external:cloudflare:workers --outfile=dist/kemal.js",
     "build:selin": "esbuild selin-giris.js --bundle --format=esm --platform=browser --conditions=workerd,worker,browser --target=es2022 --minify-syntax --minify-whitespace --external:cloudflare:workers --outfile=dist/selin.js",
@@ -11,6 +11,7 @@
     "build:pelin": "esbuild pelin-giris.js --bundle --format=esm --platform=browser --conditions=workerd,worker,browser --target=es2022 --minify-syntax --minify-whitespace --external:cloudflare:workers --outfile=dist/pelin.js",
     "build:venom": "esbuild venom-giris.js --bundle --format=esm --platform=browser --conditions=workerd,worker,browser --target=es2022 --minify-syntax --minify-whitespace --external:cloudflare:workers --outfile=dist/venom.js",
     "build:pelin-yeni": "esbuild pelin-yeni-giris.js --bundle --format=esm --platform=browser --conditions=workerd,worker,browser --target=es2022 --minify-syntax --minify-whitespace --external:cloudflare:workers --outfile=dist/pelin-yeni.js",
+    "build:sami-yeni": "esbuild sami-yeni-giris.js --bundle --format=esm --platform=browser --conditions=workerd,worker,browser --target=es2022 --minify-syntax --minify-whitespace --external:cloudflare:workers --outfile=dist/sami-yeni.js",
     "build:venom-yeni": "esbuild venom-yeni-giris.js --bundle --format=esm --platform=browser --conditions=workerd,worker,browser --target=es2022 --minify-syntax --minify-whitespace --external:cloudflare:workers --outfile=dist/venom-yeni.js"
   },
   "dependencies": {

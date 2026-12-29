@@ -649,6 +649,17 @@ export class StokDeposu {
     }
     return { magazalar, kopruler: this.hepsi("SELECT magaza, son FROM kopru ORDER BY magaza") };
   }
+  // SAMİ'NİN STOK OKUMASI (Patron, 29 Aralık 2026 akşam — kural 103): TEK mağazanın kartları ve o mağazanın köprü zamanı. SADECE OKUR.
+  // Süzme sorgunun içindedir: öteki mağazanın tek satırı bile dönmez. Fiyat dönmez (kural 24).
+  magazaListe(magaza) {
+    const m = String(magaza || "").toUpperCase();
+    if (!/^[A-Z0-9_]{2,20}$/.test(m)) return { magaza: null, kopru: null, urunler: [] };
+    return {
+      magaza: m,
+      kopru: this.tek("SELECT son, adet, degisim, kalp FROM kopru WHERE magaza = ?", m) || null,
+      urunler: this.hepsi("SELECT kod, ad, adet, guncel, tedarikci, ikikart, (bradet IS NOT NULL) AS bkart FROM urun WHERE magaza = ? ORDER BY kod", m),
+    };
+  }
   // Celal'in Vegawin'deki bütün modelleri: köprünün "CELAL" işaretlediği kartlar + Patron'un listesi (kural 31)
   celalListe() {
     const kodlar = new Set([...this.hepsi("SELECT DISTINCT kod FROM urun WHERE tedarikci = 'CELAL'").map((r) => String(r.kod)), ...CELAL_KODLAR]);
@@ -756,6 +767,7 @@ export class StokDO {
     if (yol === "/biten30") return cevap(d.bitenler30(Number(g.simdi) || Math.floor(Date.now() / 1000)));
     if (yol === "/haftalik-liste") return cevap(d.haftalikListe({ bugun: g.bugun, simdi: Number(g.simdi) || Math.floor(Date.now() / 1000) })); // 13 Kasım (B1): sadece okuma
     if (yol === "/celal-liste") return cevap(d.celalListe());
+    if (yol === "/magaza-liste") return cevap(d.magazaListe(g.magaza)); // Sami (kural 103): sadece okur, tek mağaza
     return new Response("?", { status: 404 });
   }
 }

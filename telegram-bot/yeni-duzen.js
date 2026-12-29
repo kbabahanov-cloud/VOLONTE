@@ -14,11 +14,14 @@ export const ACIK_BOTLAR = ["venom", "kemal", "selin"]; // kural 103 — yapay z
 // Patron, 29 Aralık 2026 gece (kural 103): Pelin ve Nora açıldı. Kendi Telegram botları yoktur; Venom üzerinden çalışırlar.
 // Üretim harcamaları üç botun günlük yapay zekâ tavanına karışmasın diye ayrı listededirler.
 export const URETIM_BOTLARI = ["pelin", "nora"];
-export const CALISAN_BOTLAR = [...ACIK_BOTLAR, ...URETIM_BOTLARI];
+// Patron, 29 Aralık 2026 akşam (kural 103): Sami SADECE stok okumak için açıldı. Kendi botu yoktur, yapay zekâ kullanmaz (0 $),
+// kimseye mesaj atmaz; listeyi Venom'a verir. Öteki Sami işleri (eksik listesi, fabrika / repete, mutabakat) tabloda KAPALI durur.
+export const STOK_BOTLARI = ["sami"];
+export const CALISAN_BOTLAR = [...ACIK_BOTLAR, ...URETIM_BOTLARI, ...STOK_BOTLARI];
 export const MARKA = "VOLONTE ROSE"; // kural 102
 export const SLOGAN = "Live your life";
 // Stok okunmadan yapılamayan işler (kural 104). Kitap tablosu açsa bile, yüklemede STOK_OKUNUR=1 bağlanmadıkça kapalıdır
-// (Sami / mağaza köprüsü güvenilir stok vermeye başlayınca Patron'un kararıyla bağlanır).
+// (Sami'nin stok okuması bu kilidi AÇMAZ; mağaza köprüsü güvenilir stok vermeye başlayınca Patron'un kararıyla bağlanır).
 export const STOK_ISLERI = new Set(["sold_out", "back_in_stock", "model_silme", "paylasim_silme", "siteden_kaldirma", "site_stok_isareti"]);
 const simdiSn = () => Math.floor(Date.now() / 1000);
 
@@ -36,7 +39,7 @@ export async function isKurali(env, bot, is, simdi = simdiSn()) {
   if (!satir.kurallar.length || kuralYazisi.some((x) => !x)) return red("kitap", `iş tablosundaki kural kitapta bulunamadı (${is}: ${satir.kurallar.join(", ")})`, { surum: k.surum });
   if (satir.durum !== "AÇIK") return red("kapali", `kapalı iş (kural ${satir.kurallar.join(", ")})`, { kurallar: satir.kurallar, surum: k.surum });
   if (satir.bot !== "hepsi" && satir.bot !== bot) return red("baska_bot", `bu iş ${satir.bot} botunun işi (kural ${satir.kurallar.join(", ")})`, { kurallar: satir.kurallar, surum: k.surum });
-  if (STOK_ISLERI.has(satir.is) && String(env.STOK_OKUNUR || "") !== "1") return red("stok", "stok okunamıyor (Sami kapalı) — SOLD OUT ve silme yok (kural 104)", { kurallar: [104], surum: k.surum });
+  if (STOK_ISLERI.has(satir.is) && String(env.STOK_OKUNUR || "") !== "1") return red("stok", "stok kilidi kapalı (Patron açmadı) — SOLD OUT ve silme yok (kural 104)", { kurallar: [104], surum: k.surum });
   return { izin: true, zorlama: true, is: satir.is, kurallar: satir.kurallar, kuralYazisi, surum: k.surum, karar: satir.karar };
 }
 

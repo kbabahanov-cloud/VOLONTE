@@ -15,7 +15,8 @@ import { altYaziGrup, kanalDugmeleri, yaziOzeti } from "./kanal-yazi.js";
 import { siteKaydi, siteYaziOzeti } from "./site-yazi.js";
 import { yeniKemalZamanli, ykYaz } from "./kemal-yeni.js";
 import { pelinIsleri } from "./pelin-uretim.js";
-import { yeniVenomZamanli, venomIsKapisiYeni, yvOku, yvYaz, tg as venomTg, tgDosya as venomTgDosya, MODEL, CEKIRDEK, ARACLAR, temizle, YENI_DUZEN_BASI } from "./venom-yeni.js";
+import { yeniVenomZamanli, venomIsKapisiYeni, yvOku, yvYaz, tg as venomTg, tgDosya as venomTgDosya, MODEL, CEKIRDEK, ARACLAR, temizle, YENI_DUZEN_BASI, STOK_SORUSU } from "./venom-yeni.js";
+import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokListesi, stokYazisi } from "./sami-yeni.js";
 
 const kitap = readFileSync(new URL("../KURALLAR-PATRON.md", import.meta.url), "utf8");
 const dersler = readFileSync(new URL("../DERSLER.md", import.meta.url), "utf8");
@@ -301,6 +302,39 @@ test("PELİN (Patron, 29 Aralık gece — kural 103): kendi botu yok; durumunu V
   assert.ok(!/black\s*rose/i.test(d), "Pelin'in durum yazısında başka marka yok");
 });
 
+test("SAMİ (Patron, 29 Aralık akşam — kural 103): kendi botu yok; stok listesini Venom kayıttan AYNEN verir — \"stok\" yazısı yapay zekâsız, eski veri işaretli", async () => {
+  const o = ortam();
+  await o.kur();
+  const VERI = Date.UTC(2026, 11, 18, 11, 58) / 1000;
+  const ham = { magaza: "VOLONTE", kopru: { son: VERI, degisim: VERI, adet: 4 }, urunler: [{ kod: "600", ad: "600 M", adet: 96 }, { kod: "5079", ad: "5079 CELAL", adet: 20, tedarikci: "CELAL" }, { kod: "6404", ad: "6404", adet: 12, tedarikci: "CELAL", ikikart: 1 }, { kod: "5068", ad: "5068 CELAL", adet: 0, tedarikci: "CELAL" }] };
+  const l = stokListesi(ham, T0, { modeller: { "5079": { renkler: ["white"], bedenler: "44-46-48-50" } } });
+  await o.env.KAYIT.put(STOK_KAYDI, JSON.stringify(l)); await o.env.KAYIT.put(SAMI_NABIZ, JSON.stringify({ durum: "çalışıyor", zaman: T0 }));
+  // 1) Patron "stok listesi" yazar: beyne GİTMEZ (0 $); yazı Sami'nin kaydıyla aynıdır ve "ESKİ VERİ" ile başlar
+  for (const yazi of ["stok", "Stok listesi?", "sami stok"]) assert.ok(STOK_SORUSU.test(yazi), yazi);
+  for (const yazi of ["stokta 5079 var mı", "stok listesini Hemra'ya gönder", "5079"]) assert.ok(!STOK_SORUSU.test(yazi), yazi);
+  o.ozel(PATRON, "Stok listesi"); await o.tur(T0 + 60);
+  assert.equal(o.claude.length, 0, "stok listesi için yapay zekâ çağrıldı");
+  const y = gidenler(o.g, PATRON.id).at(-1).text;
+  assert.equal(y, stokYazisi(l)); assert.match(y, /^ESKİ VERİ — mağaza bilgisayarından son veri 18\.12\.2026 14:58 \(10 gün önce\)\. Kesin stok DEĞİL\.\n/);
+  assert.match(y, /Stoğu olan: 3 model, 128 adet \(Celal: 2 model, 32 adet\)\./); assert.match(y, /\n600 \| — \| — \| 96\n\nCELAL'İN MODELLERİ\n5079 \| white \| 44-46-48-50 \| 20\n6404 \| — \| — \| 12 ⚠ aynı kodla iki kart$/);
+  assert.ok(o.g.every((m) => m.chat_id === PATRON.id), "stok listesi Patron'dan başkasına gitti");
+  assert.ok((await o.defter()).some((x) => x.startsWith("Patron'a Sami'nin stok listesi yazıldı (kayıttan aynen, yapay zekâsız)") && /kural 103/.test(x)));
+  // 2) beyin stok kaydını araçtan okur: araç yazısı kaydın aynısıdır; tek model de sorulabilir
+  assert.ok(ARACLAR.some((a) => a.name === "stok_listesi")); assert.match(CEKIRDEK, /Sami 29 Aralık akşamından beri SADECE stok okur \(kural 103\)/); assert.match(CEKIRDEK, /veri eskiyse cevabın "ESKİ VERİ" ve tarihle başlasın/);
+  o.cevaplar.push({ arac: "stok_listesi" }, { arac: "stok_listesi", girdi: { kod: "5079" } }, { arac: "defter_oku", girdi: { bot: "sami" } }, { text: "ESKİ VERİ (18.12.2026 14:58): 5079 stokta 20 adet görünüyor." });
+  o.ozel(PATRON, "5079 stokta var mı?"); await o.tur(T0 + 120);
+  const sonuc = (i) => o.claude[i].govde.messages.at(-1).content[0].content;
+  assert.equal(sonuc(1), stokYazisi(l)); assert.equal(sonuc(2), stokYazisi(l, { kod: "5079" })); assert.match(sonuc(2), /\n5079 \| white \| 44-46-48-50 \| 20 · Celal'in modeli$/);
+  assert.match(gidenler(o.g, PATRON.id).at(-1).text, /^ESKİ VERİ/);
+  // 3) Sami'nin nabzı eskiyse ya da kaydı yoksa Venom bunu söyler (göremediğine "yok" demez)
+  await o.env.KAYIT.put(SAMI_NABIZ, JSON.stringify({ durum: "çalışıyor", zaman: T0 - 3 * 3600 }));
+  o.ozel(PATRON, "stok"); await o.tur(T0 + 180);
+  assert.match(gidenler(o.g, PATRON.id).at(-1).text, /^Sami: son nabız \d+ dk önce — NABIZ ESKİ, çalışmıyor olabilir\.\nESKİ VERİ/);
+  await o.env.KAYIT.delete(STOK_KAYDI); await o.env.KAYIT.delete(SAMI_NABIZ);
+  o.ozel(PATRON, "stok"); await o.tur(T0 + 240);
+  assert.equal(gidenler(o.g, PATRON.id).at(-1).text, "Sami: nabız kaydı yok (çalışmıyor olabilir).\nSami'nin stok kaydı henüz yok (ilk okuma bekleniyor).");
+});
+
 test("PELİN'İN KAYNAĞI (Patron, 29 Aralık gece — kural 103): askı fotoğrafı Venom'a özelden, yazısında kod + açı ile gelir; yapay zekâsız alınır ve Pelin'in kaydına bırakılır; kodsuz / açısız / küçük / dosya / albüm / yabancı alınmaz", async () => {
   const o = ortam();
   await o.kur();
@@ -395,7 +429,7 @@ test("YENİ VENOM (beyin): kayıtlar araçtan okunur; not kaydedilir; yeni talim
   await ykYaz(o.env, "yk:durum", { offset: 0, paylasimlar: [{ kod: "5068", zaman: T0 - 3600 }, { kod: "5001", zaman: T0 - 86400 }] });
   await o.env.KAYIT.put("yk:nabiz", JSON.stringify({ durum: "çalışıyor", kitap: SURUM, patron: 1, grup: "VOLONTE Yeni Modeller", yonetici: true, bekleyen: 1, hata: null, zaman: T0 }));
   // defterde eski düzenden kalan satır beyne okutulmaz
-  await o.env.STOK.get().fetch("https://stok/isd-yaz", { method: "POST", body: JSON.stringify({ kayitlar: [{ zaman: YENI_DUZEN_BASI - 3600, bot: "kemal", tur: "is", ozet: "ESKİ DÜZEN satırı", deneme: false }, { zaman: T0 - 600, bot: "kemal", tur: "is", ozet: "5068 kanala paylaşıldı", deneme: false }, { zaman: T0 - 500, bot: "sami", tur: "is", ozet: "kapalı botun satırı", deneme: false }] }) });
+  await o.env.STOK.get().fetch("https://stok/isd-yaz", { method: "POST", body: JSON.stringify({ kayitlar: [{ zaman: YENI_DUZEN_BASI - 3600, bot: "kemal", tur: "is", ozet: "ESKİ DÜZEN satırı", deneme: false }, { zaman: T0 - 600, bot: "kemal", tur: "is", ozet: "5068 kanala paylaşıldı", deneme: false }, { zaman: T0 - 500, bot: "ofis", tur: "is", ozet: "kapalı botun satırı", deneme: false }] }) });
   o.cevaplar.push({ arac: "kemal_durum" }, { arac: "defter_oku", girdi: { saat: 168 } }, { arac: "harcama" }, { arac: "kanal_abone" }, { arac: "sorunlar" }, { text: "Kemal çalışıyor; bugün 1 model paylaşıldı." });
   o.ozel(PATRON, "Kemal ne durumda?");
   await o.tur(T0 + 60);
@@ -584,7 +618,8 @@ test("VENOM KAPISI + TEST 3: SOLD OUT, silme ve kapalı işler kapıdan geçmez;
     [{ bot: "kemal", is: "model_silme", kod: "5068" }, /kapalı iş/],
     [{ bot: "kemal", is: "paylasim_silme", kod: "5068" }, /kapalı iş/],
     [{ bot: "kemal", is: "eski_medya_paylasimi", kod: "5068" }, /kapalı iş/],
-    [{ bot: "sami", is: "kanal_paylasimi", kod: "5068" }, /sami kapalı \(kural 103\)/],
+    [{ bot: "ofis", is: "kanal_paylasimi", kod: "5068" }, /ofis kapalı \(kural 103\)/],
+    [{ bot: "sami", is: "kanal_paylasimi", kod: "5068" }, /bu iş kemal botunun işi/], // Sami sadece stok okur (29 Aralık akşam)
     [{ bot: "selin", is: "kanal_paylasimi", kod: "5068" }, /bu iş kemal botunun işi/],
     [{ bot: "kemal", is: "indirim_duyurusu", kod: "5068" }, /kitapta bu iş için kural yok/],
     [{ bot: "selin", is: "site_yeni_model", kod: "5068" }, /model kanala çıkmamış — siteye kanaldan sonra girer \(kural 119\)/], // site işinin denetimi artık var (28 Aralık gece)
@@ -1038,7 +1073,7 @@ test("YENİ VENOM: Telegram kapısı dar — silme / yazı düzenleme çağrıs�
   assert.equal(o.claude.length, 0); assert.match(gidenler(o.g, PATRON.id).at(-1).text, /Seni tanıyorum Patron/);
   // kodda eski düzenin işi ve eski adresler yok
   const kod = readFileSync(new URL("./venom-yeni.js", import.meta.url), "utf8") + readFileSync(new URL("./venom-yeni-giris.js", import.meta.url), "utf8");
-  assert.ok(!/from "\.\/(venom-bot|venom-giris|worker|selin|sami|pelin(?!-yeni\.js"))[^"]*"|Volonteroseoffic|deleteMessage|editMessage(?!ReplyMarkup)|setWebhook|sendDocument|forwardMessage|copyMessage/i.test(kod), "eski Venom kodu, eski kanal ve silme çağrısı yüklenen dosyada yok");
+  assert.ok(!/from "\.\/(venom-bot|venom-giris|worker|selin|sami(?!-yeni\.js")|pelin(?!-yeni\.js"))[^"]*"|Volonteroseoffic|deleteMessage|editMessage(?!ReplyMarkup)|setWebhook|sendDocument|forwardMessage|copyMessage/i.test(kod), "eski Venom kodu, eski kanal ve silme çağrısı yüklenen dosyada yok");
 });
 
 test("YENİ VENOM: aynı anda iki tur çalışmaz; yarıda kalan mesaj ikinci kez beyne gitmez; yapay zekâ hata verirse Patron cevapsız kalmaz", async () => {

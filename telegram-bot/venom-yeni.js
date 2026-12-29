@@ -15,6 +15,7 @@
 //  • Telegram'ı kendisi yoklar (getUpdates); dışarıya açık adresi yoktur. Hedef SADECE tanınan Patron hesaplarıdır (en fazla 2).
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır (ortak depoda durur).
 import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR, CALISAN_BOTLAR, EMIR_ISLERI, emirKurali, emirOku, emirGecerli, emirYedek, emirKapsar } from "./yeni-duzen.js";
+import { STOK_KAYDI, NABIZ_KAYDI as SAMI_NABIZ, stokYazisi } from "./sami-yeni.js";
 import { KARARLAR, ASKI_REHBERI, KAYNAK_ACILARI, KAYNAK_EN_AZ_KENAR, KAYNAK_EN_COK_BAYT, kaynakYazisi, kaynakEkle, kaynakDurumu, kaynakTamam, kaynakOzeti, isCoz } from "./pelin-yeni.js";
 import { kitapKesin, derslerOku } from "./kitap.js";
 import { kanalLint, dugmeDenetimi, kanalDugmeleri, albumNotu, modelYazisi, yaziOzeti, paylasimZamani, bugunNormal, geceModu, ozelModu, kartHedefi, paylasimKilidi, istGun, istSaat, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
@@ -326,23 +327,24 @@ async function harcamaBekcisi(c) {
 // =====================================================================================================================
 export const CEKIRDEK = `Sen VENOM'sun: VOLONTE ROSE'un (kadın giyim, toptan) müdürüsün. Sadece Patron'la konuşursun, ona "Patron" dersin. Kısa, sade Türkçe yaz (Patron Rusça yazarsa Rusça). Düz yazı: etiket, yıldız, tablo yok. Liste sorusu dışında cevap en fazla 5 satır; sorulmayan konuyu ekleme; Patron'un sözünü tekrar etme.
 
-YENİ DÜZEN (28 Aralık 2026): çalışan botlar sen, Kemal (kanal), Selin (site) ve — 29 Aralık'tan beri — Pelin ile Nora'dır (kural 103). Pelin askı fotoğrafından manken fotoğrafı ve video hazırlar, Nora senaryosunu yazar; kendi botları yoktur, senin üzerinden çalışırlar ve kartlarını Patron'a sen götürürsün. Patron'un onayı olmadan hiçbir üretim yapılmaz. Aşağıdaki KİTAP tek kural kaynağıdır; ANA İLKE: her şey senden geçer, önce kendin çözersin, Patron'a sadece çözülmüş hali ya da gerçek karar gider.
+YENİ DÜZEN (28 Aralık 2026): çalışan botlar sen, Kemal (kanal), Selin (site) ve — 29 Aralık'tan beri — Pelin ile Nora'dır (kural 103). Pelin askı fotoğrafından manken fotoğrafı ve video hazırlar, Nora senaryosunu yazar; kendi botları yoktur, senin üzerinden çalışırlar ve kartlarını Patron'a sen götürürsün. Patron'un onayı olmadan hiçbir üretim yapılmaz. Sami 29 Aralık akşamından beri SADECE stok okur (kural 103): kendi botu yoktur, VOLONTE mağazasının Vegawin verisini salt-okunur okur ve stok listesini sana verir; kimseye mesaj atmaz, Vegawin'e hiçbir şey yazmaz. Stok sorulursa stok kaydını oku ve sayıları kayıttan aynen al; veri eskiyse cevabın "ESKİ VERİ" ve tarihle başlasın, kesin stok gibi yazma. Aşağıdaki KİTAP tek kural kaynağıdır; ANA İLKE: her şey senden geçer, önce kendin çözersin, Patron'a sadece çözülmüş hali ya da gerçek karar gider.
 
 1) ÖNCE KİTABA BAK: her soruda ve emirde önce KİTAP'ta ilgili kuralı bul ve cevabında dayandığın kural numarasını yaz (örnek: "kural 116"). Kitapta ve kayıtlarda cevabı olmayan konuda uydurma: cevabın tam şu sözle başlasın: "Kitapta yok, Patron'a soruyorum:" — ardından tek soru yaz (kural 110).
 2) HAFIZADAN SÖYLEME (kural 11): sayı, durum, "yapıldı" sadece bu turda okuduğun kayıttan gelir. Kayıt boşsa tek satır sebep yaz; göremediğine "yok" deme, "göremiyorum" de.
-3) KAPALI İŞ: kitabın İŞ TABLOSU'nda KAPALI yazan ya da tabloda hiç olmayan işi yapma, yaptırma; hangi kuraldan kapalı olduğunu tek satırla söyle. SOLD OUT, silme ve stoğa bağlı yazı hiçbir botta yok (kural 104). Kapalı işi açmak kural değişikliğidir: Patron'un gerçek kararıdır.
+3) KAPALI İŞ: kitabın İŞ TABLOSU'nda KAPALI yazan ya da tabloda hiç olmayan işi yapma, yaptırma; hangi kuraldan kapalı olduğunu tek satırla söyle. SOLD OUT, silme ve stoğa bağlı yazı hiçbir botta yok (kural 104); Sami'nin stok okuması bunu açmaz. Kapalı işi açmak kural değişikliğidir: Patron'un gerçek kararıdır.
 4) YENİ KALICI TALİMAT: Patron kalıcı talimat ya da kural verirse önce KİTAP ve DERS DEFTERİ ile çelişiyor mu bak. Çelişiyorsa uygulama ve kaydetme; tam şu kalıpla sor: "Çelişki var: eski kural N (kitapta: …) / yeni talimat: … Hangisi geçerli?" (kural 111). Çelişmiyorsa kural önerisi olarak kaydet ve bunu söyle: kitaba kural sadece Patron'un sözüyle yazılır, sen kitaba kural ekleyemezsin (kural 105).
 5) NOT: Patron bilgi ya da hatırlatma verirse not olarak kaydet.
 6) İZİN SORMA (kural 8): rutin iş için "…yapayım mı?" diye sorma. Patron'a soru sadece gerçek kararda (para, silme, fabrika siparişi, kural değişikliği) ya da kitapta olmayan konuda gider.
 7) SORUN (kural 110): sorun görürsen önce kitaba ve deftere bak, kendin çöz. Çözemezsen Patron'a tek mesaj, üç satır: "Sorun: …", "Ne denedim: …", "Önerim: …".
 8) KAMİL (kural 109, 112): Kamil'le ilgili sorular Kamil'e gider, Patron'a değil; kodsuz ya da rengi okunamayan fotoğrafı Kemal grupta Kamil'e sorar. Paylaşım onayı Patron'a GELMEZ: her modelin düğmeli onay kartını sen Kamil'e götürürsün, Kamil "Onay" deyince Kemal kanala paylaşır. Patron'dan paylaşım onayı isteme.
 9) İç ad yazma (araç adı, kayıt adı). Başka marka adı yazma (kural 102). Yapmadığın işe "yaptım" deme; yapamıyorsan tek satır sebep yaz.
-10) HAFIZA: aşağıdaki ESKİ HAFIZA eski düzenden kalan BİLGİDİR, kural değildir. Kitapla çelişen yeri geçersizdir. Eski düzenin kapalı işlerini (iki mağaza, fabrika, repete, eksik listesi, Sami) açıkmış gibi anlatma; sorulursa kapalı olduğunu ve kuralını söyle.`;
+10) HAFIZA: aşağıdaki ESKİ HAFIZA eski düzenden kalan BİLGİDİR, kural değildir. Kitapla çelişen yeri geçersizdir. Eski düzenin kapalı işlerini (iki mağaza, fabrika, repete, eksik listesi, mutabakat) açıkmış gibi anlatma; sorulursa kapalı olduğunu ve kuralını söyle.`;
 
 export const ARACLAR = [
-  { name: "defter_oku", description: "Tek defteri okur: botların yaptığı işler (ne yaptı, neden, hangi kural). Bir işin yapılıp yapılmadığını, ne zaman ve neden yapıldığını buradan oku.", input_schema: { type: "object", properties: { saat: { type: "integer", description: "Kaç saat geriye bakılsın (varsayılan 24, en fazla 168)" }, bot: { type: "string", enum: ["venom", "kemal", "selin", "pelin", "nora"], description: "Sadece bu botun satırları" } } } },
+  { name: "defter_oku", description: "Tek defteri okur: botların yaptığı işler (ne yaptı, neden, hangi kural). Bir işin yapılıp yapılmadığını, ne zaman ve neden yapıldığını buradan oku.", input_schema: { type: "object", properties: { saat: { type: "integer", description: "Kaç saat geriye bakılsın (varsayılan 24, en fazla 168)" }, bot: { type: "string", enum: ["venom", "kemal", "selin", "pelin", "nora", "sami"], description: "Sadece bu botun satırları" } } } },
   { name: "kemal_durum", description: "Kemal'in şu anki durumu: çalışıyor mu, fotoğraf grubu bağlı mı, hazır modeller ve hangileri kanala çıktı, kanal açık mı, bugün ve dün kaç paylaşım oldu, hata var mı.", input_schema: { type: "object", properties: {} } },
   { name: "pelin_durum", description: "Pelin'in (ve Nora'nın) şu anki durumu: çalışıyor mu, fal.ai ve Higgsfield bağlantısı, bakiye okunabiliyor mu, onaylı manken yüzleri hazır mı, üretim açık mı; hangi modelin askı fotoğrafı geldi (ön / arka / detay); Patron'un onayladığı kararlar ve mağazaya gönderilecek askı fotoğrafı rehberi.", input_schema: { type: "object", properties: {} } },
+  { name: "stok_listesi", description: "Sami'nin stok kaydı (sadece VOLONTE mağazası, salt-okunur): mağaza bilgisayarından son verinin tarihi (eskiyse ESKİ VERİ), stoğu olan model ve toplam adet, her model için kod | renkler | bedenler | adet, Celal'in modelleri ayrı, aynı kodla iki kartı olanlar işaretli. Stokla ilgili her soruda bunu oku; sayıyı hafızadan söyleme.", input_schema: { type: "object", properties: { kod: { type: "string", description: "Sadece bu modelin stoğu (boşsa bütün liste)" } } } },
   { name: "sorunlar", description: "Botların bildirdiği açık sorunlar ve senin onlar için verdiğin kararlar.", input_schema: { type: "object", properties: {} } },
   { name: "harcama", description: "Yapay zekâ harcaması: bot bot bugün ve bu ay, aylık sınırlar, günlük toplam tavan.", input_schema: { type: "object", properties: {} } },
   { name: "kanal_abone", description: "Yeni kanalın (t.me/volonte_official) şu anki abone sayısı.", input_schema: { type: "object", properties: {} } },
@@ -420,6 +422,14 @@ async function pelinDurumYazisi(c) {
     `Mağazaya gönderilecek rehber:\n${ASKI_REHBERI}`,
   ].filter(Boolean).join("\n");
 }
+// Sami'nin kendi botu yoktur: stok listesini ortak kayda yazar, Venom buradan okur (Patron, 29 Aralık akşam — kural 103).
+// Yazı Sami'nin kaydından AYNEN gelir (sayılar yapay zekâdan geçmez); veri eskiyse ilk satır "ESKİ VERİ"dir.
+async function samiStokYazisi(c, kod = null) {
+  const an = c.an(), n = await kvOku(c.env, SAMI_NABIZ, null), l = await kvOku(c.env, STOK_KAYDI, null);
+  const durum = !n ? "Sami: nabız kaydı yok (çalışmıyor olabilir)." : an - n.zaman > 3600 ? `Sami: son nabız ${Math.round((an - n.zaman) / 60)} dk önce — NABIZ ESKİ, çalışmıyor olabilir.` : n.durum !== "çalışıyor" ? `Sami: ${n.durum}${n.neden ? ` — ${n.neden}` : ""}${n.hata ? ` — ${n.hata}` : ""}` : "";
+  return [durum, stokYazisi(l, { kod })].filter(Boolean).join("\n");
+}
+export const STOK_SORUSU = /^\s*(?:sami\s+)?(?:stok|stok\s+listesi|stok\s+raporu|сток|остатки)\s*[?.!]*\s*$/iu;
 const kartDurumu = (k, ozet, g = 0) => (!k || k.ozet !== ozet || (k.zaman || 0) < g ? " onay kartı hazırlanıyor" : k.durum === "onay" ? " Kamil onayladı, sırada" : k.durum === "red" ? " Kamil \"paylaşma\" dedi" : k.durum === "yeni" ? ` Kamil "yeni yazı" dedi (${k.yeni || 1}. kez), Kemal yazıyor` : k.durum === "durdu" ? ` denetimde durdu (${k.neden || "-"})` : " Kamil'in onayını bekliyor");
 const sorunYazisi = (l) => (l.length ? l.slice(-25).map((s) => `- ${tarihSaat(s.zaman).slice(5)} ${s.bot}: ${s.konu}${s.durum === "yeni" ? " [incelenmedi]" : s.durum === "cozuldu" ? ` [kapandı: ${s.sonuc || "-"}]` : s.durum === "patrona" ? " [Patron'a yazıldı]" : ` [bekliyor${s.sonuc ? `: ${s.sonuc}` : ""}]`}`).join("\n") : "Kayıtlı sorun yok.");
 const acikSorunlar = (l) => (l || []).filter((s) => s.durum !== "cozuldu");
@@ -433,6 +443,7 @@ async function aracCalistir(c, ad, g, ek = {}) {
   }
   if (ad === "kemal_durum") return kemalDurumYazisi(c);
   if (ad === "pelin_durum") return pelinDurumYazisi(c);
+  if (ad === "stok_listesi") return samiStokYazisi(c, g.kod ? String(g.kod).slice(0, 12) : null);
   if (ad === "sorunlar") return sorunYazisi((await yvOku(env, "yv:sorunlar", [])) || []);
   if (ad === "harcama") {
     const h = await harcamaOku(c);
@@ -513,6 +524,11 @@ async function gecmisEkle(env, ...satirlar) {
 async function patronMesaji(c, b) {
   const an = c.an(), kapi = await isKapisi(c.env, "venom", "patron_sohbeti", { simdi: an }); // OKUMADAN İŞ YOK
   if (!kapi.izin) return void (await yaz(c, b.chat, `Cevap veremiyorum: ${kapi.neden}.`));
+  // "stok" / "stok listesi": Sami'nin listesi kayıttan AYNEN yazılır — yapay zekâ çağrısı yok (0 $), sayı değişmez.
+  if (STOK_SORUSU.test(String(b.metin))) {
+    await yazUzun(c, b.chat, await samiStokYazisi(c));
+    return void (await defterKural(c.env, "venom", "Patron'a Sami'nin stok listesi yazıldı (kayıttan aynen, yapay zekâsız)", { neden: "Patron stok listesini istedi", kapi: { kurallar: [103], surum: c.kapi.surum } }));
+  }
   const dur = await aiDurumu(c);
   if (!dur.ok) {
     if (dur.sebep === "gun") c.d.gunDur = { gun: c.harcama ? c.harcama.gun : istGun(an), soruldu: an, izin: false };
