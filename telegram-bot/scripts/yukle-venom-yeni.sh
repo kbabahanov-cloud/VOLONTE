@@ -93,3 +93,5 @@ print("doğrulama: yeni düzen bağlı; tek servis bağlantısı yapay zekâ kö
 '
 curl -sS "$API/subdomain" | python3 -c 'import sys,json;d=json.load(sys.stdin)["result"];print("dış adres açık mı:", d.get("enabled"));sys.exit(1 if d.get("enabled") else 0)' || { echo "DIŞ ADRES AÇIK — dakikalık tur açılmadı"; exit 1; }
 curl -sS -X PUT "$API/schedules" -H "content-type: application/json" -d '[{"cron":"* * * * *"}]' | python3 -c 'import sys,json;d=json.load(sys.stdin);print("dakikalık tur:", d["success"], [s["cron"] for s in d["result"]["schedules"]])'
+# Durdurma kaydı açık kalmış mı (ders 101): bot "uyandırıldı" sanılıp sessizce durmasın.
+scripts/durdurma-kontrol.sh venom

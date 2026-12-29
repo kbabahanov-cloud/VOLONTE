@@ -90,3 +90,5 @@ print("doğrulama: yeni düzen bağlı; ortak depo bağlı; Telegram anahtarı, 
 '
 curl -sS "$API/subdomain" | python3 -c 'import sys,json;d=json.load(sys.stdin)["result"];print("dış adres açık mı:", d.get("enabled"));sys.exit(1 if d.get("enabled") else 0)' || { echo "DIŞ ADRES AÇIK — tur açılmadı"; exit 1; }
 curl -sS -X PUT "$API/schedules" -H "content-type: application/json" -d '[{"cron":"*/10 * * * *"}]' | python3 -c 'import sys,json;d=json.load(sys.stdin);print("10 dakikalık tur:", d["success"], [s["cron"] for s in d["result"]["schedules"]])'
+# Durdurma kaydı açık kalmış mı (ders 101): bot "uyandırıldı" sanılıp sessizce durmasın.
+scripts/durdurma-kontrol.sh sami
