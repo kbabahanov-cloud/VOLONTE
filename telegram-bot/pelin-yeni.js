@@ -12,6 +12,7 @@
 import { duzenAcik, isKapisi, defterKural } from "./yeni-duzen.js";
 import { durdurulduMu } from "./durdurma.js";
 import { seriBul, mankenSatiri } from "./manken.js";
+import { renkCevir } from "./kanal-yazi.js";
 
 export const MARKA = "VOLONTE ROSE", SLOGAN = "Live your life";
 
@@ -54,27 +55,36 @@ export const KAYNAK_ACILARI = { on: "ön", arka: "arka", detay: "detay" };
 export const KAYNAK_EN_AZ_KENAR = 1000, KAYNAK_EN_COK_BAYT = 10 * 1024 * 1024, ISLER_EN_COK = 100;
 const ACI_DESENI = [["on", /(^|[^a-zçğıöşü])(önden|onden|ön|on)(?![a-zçğıöşü])/], ["arka", /(^|[^a-zçğıöşü])(arkadan|arkası|arka)(?![a-zçğıöşü])/], ["detay", /(^|[^a-zçğıöşü])(yakın detay|yakin detay|detayı|detay|yakından|yakın|yakin)(?![a-zçğıöşü])/]];
 const DOLGU = /(^|[^a-zçğıöşü])(askı|aski|askıda|fotoğrafı|fotoğraf|fotograf|foto|model|modeli|kod|kodu|taraf|tarafı|çekim)(?![a-zçğıöşü])/g;
-// Dönüş: { ok: true, kod, aci } ya da { ok: false, neden: "kod" | "cok_kod" | "aci" | "cok_aci" | "baska", kod? }
+// Dönüş: { ok: true, kod, aci, renk?, is } ya da { ok: false, neden: "kod" | "cok_kod" | "aci" | "cok_aci" | "baska", kod? }
 //  "baska": yazı askı fotoğrafı yazısına benzemiyor (içinde başka sözler var) — askı fotoğrafı sayılmaz.
+//  RENK (Patron, 29 Aralık sabah: "her model ve renk"): birden çok rengi olan modelde yazıya renk de yazılır ("2004 bordo ön"); her renk ayrı iştir.
+//  Renk sadece bilinen renk adıysa alınır (tahmin yok). İş adı: "2004" ya da "2004-burgundy".
+export const isAdi = (kod, renk = null) => (renk ? `${kod}-${renk}` : String(kod));
+export const isCoz = (is) => { const m = /^(\d{3,6})(?:-([a-z_]{2,24}))?$/.exec(String(is || "")); return m ? { kod: m[1], renk: m[2] || null } : { kod: null, renk: null }; };
 export function kaynakYazisi(yazi) {
   const s = String(yazi || "").toLocaleLowerCase("tr").replace(/\s+/g, " ").trim();
   if (!s) return { ok: false, neden: "kod" };
   const kodlar = [...new Set(s.match(/(?<![\d.,:])\d{3,6}(?![\d.,:])/g) || [])], acilar = ACI_DESENI.filter(([, d]) => d.test(s)).map(([a]) => a);
   let kalan = s.replace(/\d+/g, " ");
   for (const [, d] of ACI_DESENI) kalan = kalan.replace(new RegExp(d.source, "g"), " ");
-  kalan = kalan.replace(DOLGU, " ").replace(/[^a-zçğıöşü]+/g, "");
-  if (kalan) return { ok: false, neden: "baska" };
+  kalan = kalan.replace(DOLGU, " ").replace(/[^a-zçğıöşü]+/g, " ").trim();
+  let renk = null;
+  if (kalan) {
+    const r = renkCevir(kalan), ad = r && r.en ? String(r.en).toLowerCase().replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "") : "";
+    if (!/^[a-z_]{2,24}$/.test(ad)) return { ok: false, neden: "baska" };
+    renk = ad;
+  }
   if (!kodlar.length) return { ok: false, neden: "kod" };
   if (kodlar.length > 1) return { ok: false, neden: "cok_kod" };
   if (acilar.length !== 1) return { ok: false, kod: kodlar[0], neden: acilar.length ? "cok_aci" : "aci" };
-  return { ok: true, kod: kodlar[0], aci: acilar[0] };
+  return { ok: true, kod: kodlar[0], aci: acilar[0], ...(renk ? { renk } : {}), is: isAdi(kodlar[0], renk) };
 }
 export const kaynakTamam = (k) => Object.keys(KAYNAK_ACILARI).every((a) => k && k[a]);
 export const kaynakDurumu = (k) => Object.entries(KAYNAK_ACILARI).map(([a, ad]) => `${ad} ${k && k[a] ? "✓" : "— bekleniyor"}`).join(" · ");
 // isler: { <kod>: { kaynak: { <açı>: { zaman, boyut, en, boy } }, guncel } }. Aynı açının yeni fotoğrafı eskisinin yerine geçer.
 // Liste en çok ISLER_EN_COK model tutar (en eski güncellenen listeden düşer; fotoğrafın kendisi SİLİNMEZ).
-export function kaynakEkle(isler, { kod, aci, zaman, boyut = 0, en = 0, boy = 0 }) {
-  if (!/^\d{3,6}$/.test(String(kod || "")) || !KAYNAK_ACILARI[aci]) throw new Error("kaynak: kod ya da açı yok");
+export function kaynakEkle(isler, { kod, aci, zaman, boyut = 0, en = 0, boy = 0 }) { // kod: iş adı ("5079" ya da "2004-burgundy")
+  if (!isCoz(kod).kod || !KAYNAK_ACILARI[aci]) throw new Error("kaynak: kod ya da açı yok");
   const l = { ...(isler || {}) }, eski = l[kod] || {}, yenilendi = Boolean(eski.kaynak && eski.kaynak[aci]);
   l[kod] = { ...eski, kaynak: { ...(eski.kaynak || {}), [aci]: { zaman, boyut, en, boy } }, guncel: zaman };
   const fazla = Object.keys(l).length - ISLER_EN_COK;
@@ -228,7 +238,7 @@ async function nabiz(env, simdi, v) {
 }
 export const baglantiOzeti = (b) => (b ? `fal.ai ${b.fal.durum}${b.fal.bakiye && b.fal.bakiye.okundu ? `, bakiye ${para(b.fal.bakiye.deger)}` : ", bakiye okunamıyor"} · Higgsfield ${b.higgsfield.durum}, bakiye okunamıyor` : "kontrol edilmedi");
 // Dönüş: nabız kaydı. eskiBeyin: giriş dosyasının verdiği okuyucu (eski deponun özeti); testte verilmez.
-export async function pelinZamanli(env, simdi = Math.floor(Date.now() / 1000), { getir = fetch, eskiBeyin = null } = {}) {
+export async function pelinZamanli(env, simdi = Math.floor(Date.now() / 1000), { getir = fetch, eskiBeyin = null, uretim = null } = {}) {
   if (!duzenAcik(env)) return null; // yeni düzen bağlı değilse hiçbir iş yok
   if (await durdurulduMu(env, "pelin")) return nabiz(env, simdi, { durum: "durduruldu" });
   const kapi = await isKapisi(env, "pelin", "pelin_baglanti_kontrolu", { simdi }); // OKUMADAN İŞ YOK (kural 106)
@@ -243,10 +253,14 @@ export async function pelinZamanli(env, simdi = Math.floor(Date.now() / 1000), {
   }
   if (eskiBeyin && !(await kvOku(env, "yp:eski-beyin"))) { try { await env.KAYIT.put("yp:eski-beyin", JSON.stringify({ zaman: simdi, ...(await eskiBeyin()) })); } catch { /* sonraki turda yeniden denenir */ } }
   const m = b.manken || {}, isler = (await kvOku(env, "yp:isler")) || {}; // Venom'un aldığı askı fotoğrafları (ortak kaydın kopyası)
+  // ÜRETİM AKIŞI (pelin-uretim.js): kart → Patron onayı → üretim → önizleme. Hata olursa tur bozulmaz; nabza yazılır.
+  let u = null, uHata = null;
+  if (uretim) { try { u = await uretim(env, simdi, { getir, baglanti: b }); } catch (e) { uHata = String((e && e.message) || e).split(String(env.FAL_KEY || "\u0000")).join("***").slice(0, 160); } }
   return nabiz(env, simdi, {
     durum: "çalışıyor", kitap: kapi.surum, marka: MARKA, baglanti: baglantiOzeti(b), baglantiZamani: b.zaman,
     manken: { buyuk: Boolean(m.buyuk && m.buyuk.hazir), kucuk: Boolean(m.kucuk && m.kucuk.hazir) },
-    uretim: "kapalı — Patron'un onayı olmadan üretim yok", telegram: "kendi botu yok — Venom üzerinden",
+    uretim: uretim ? "hazır — Patron'un onayı olmadan üretim yok" : "kapalı — Patron'un onayı olmadan üretim yok", telegram: "kendi botu yok — Venom üzerinden",
+    ...(u ? { isler: u.isler, harcama: { bugun: u.bugun, buAy: u.buAy }, deneme: u.deneme } : {}), ...(uHata ? { uretimHata: uHata } : {}),
     kaynak: Object.fromEntries(Object.entries(isler).sort((x, y) => (y[1].guncel || 0) - (x[1].guncel || 0)).slice(0, 20).map(([k, v]) => [k, Object.keys(KAYNAK_ACILARI).filter((a) => v.kaynak && v.kaynak[a])])),
   });
 }

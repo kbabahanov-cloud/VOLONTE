@@ -14,6 +14,7 @@ import { kopruIstegi } from "./anahtar-kopru.js";
 import { altYaziGrup, kanalDugmeleri, yaziOzeti } from "./kanal-yazi.js";
 import { siteKaydi, siteYaziOzeti } from "./site-yazi.js";
 import { yeniKemalZamanli, ykYaz } from "./kemal-yeni.js";
+import { pelinIsleri } from "./pelin-uretim.js";
 import { yeniVenomZamanli, venomIsKapisiYeni, yvOku, yvYaz, tg as venomTg, tgDosya as venomTgDosya, MODEL, CEKIRDEK, ARACLAR, temizle, YENI_DUZEN_BASI } from "./venom-yeni.js";
 
 const kitap = readFileSync(new URL("../KURALLAR-PATRON.md", import.meta.url), "utf8");
@@ -123,6 +124,8 @@ function ortam({ kv = {}, duzen = "yeni", vAnahtar = "venom-anahtari", kAnahtar 
       if (metod === "getFile") return Response.json({ ok: true, result: { file_id: govde.file_id, file_size: 5, file_path: `photos/${govde.file_id}` } });
       kG.push({ metod, ...govde });
       if (kHata && kHata(metod, govde)) return Response.json({ ok: false, description: "Bad Request: deneme hatası" });
+      // Kemal'in DOSYA olarak yüklediği albüme (Pelin'in onaylı çekimi) Telegram kendi dosya kimliklerini verir
+      if (metod === "sendMediaGroup" && istek.body instanceof FormData) return Response.json({ ok: true, result: govde.media.map((x) => { const no = ++mesajNo; return { message_id: no, ...(x.type === "video" ? { video: { file_id: `KV${no}`, file_unique_id: `UKV${no}`, thumbnail: { file_id: `KT${no}` } } } : { photo: [{ file_id: `KK${no}`, file_unique_id: `UKK${no}`, width: 90, height: 160 }, { file_id: `KF${no}`, file_unique_id: `UKF${no}`, width: 1152, height: 2048 }] }) }; }) });
       return Response.json({ ok: true, result: metod === "sendMediaGroup" ? govde.media.map(() => ({ message_id: ++mesajNo })) : { message_id: ++mesajNo } });
     }
     throw new Error("bilinmeyen bot anahtarı");
@@ -538,7 +541,8 @@ test("VENOM KAPISI: kurala uymayan paylaşımı durdurur — her sebep kendi kur
   };
   await dene("kanal kapalı", (o) => o.env.KAYIT.delete("duzen:kanal"), G(), /kanal kapalı — Patron açmadı/);
   await dene("başka kanal", null, G("5068", { hedef: "t.me/Volonteroseoffical" }), /hedef t\.me\/volonte_official değil \(kural 113\)/);
-  await dene("kaynak grup değil", null, G("5068", { kaynak: "arşiv" }), /kaynak fotoğraf grubu değil \(kural 114\)/);
+  await dene("kaynak grup değil", null, G("5068", { kaynak: "arşiv" }), /kaynak fotoğraf grubu ya da Pelin'in onaylı çekimi değil \(kural 114\)/);
+  await dene("Pelin çekimi diye bildirilen ama Patron'un onaylamadığı medya", null, G("5068", { kaynak: "pelin" }), /Pelin çekimi Patron'un önizlemede onayladığı çekim değil \(kural 114\)/);
   await dene("gruptan gelmemiş model", null, G("4999"), /model kaydı yok — fotoğraf grubundan gelmemiş \(kural 114\)/);
   await dene("yazı kayıttan farklı", null, G("5068", { yazi: YAZI("5068").replace("44 – 46", "36 – 38") }), /gruptaki kayıttan çıkan yazıyla aynı değil \(kural 117\)/);
   await dene("abartı", null, G("5068", { yazi: `${YAZI("5068")}\nLast chance!` }), /alt yazı: abartı sözü var/);
@@ -1333,4 +1337,96 @@ test("TEMİZ BAŞLANGIÇ (Patron, 29 Aralık sabah): Patron'un yazılı emriyle 
   await o.kemalTur(BAS + 10 * 3600); // ertesi sabah 09:30
   assert.equal(kanalda().filter((x) => x.metod === "sendPhoto").length, 1); assert.equal(kanalda().find((x) => x.metod === "sendPhoto").disable_notification, undefined);
   assert.equal(o.claude.length, 0, "Venom'un bu işleri yapay zekâ harcamaz");
+});
+
+test("PELİN AKIŞI UÇTAN UCA (Patron, 29 Aralık sabah): askı fotoğrafı → Nora'nın 2 senaryosu + maliyet kartı Venom'la Patron'a → onay → üretim → önizleme Venom'la Patron'a → onay → Kemal çekimi kaynak yapar → kanal ve site. Onaysız üretim yok; kartı sadece Patron'un kendi hesabı alır ve basar; önizleme onayı paylaşım onayıdır (ikinci kart gitmez); beklemedeki model sadece onaylı çekimle çıkar", async () => {
+  const YUZ = "aaaa1111bbbb2222cccc3333dddd4444", JPEG = (n) => { const u = new Uint8Array(n); u.set([255, 216, 255, 224]); return u.buffer; };
+  const o = ortam({ kv: { "duzen:kanal": { acik: true, site: true, beklet: ["6403"] }, "venom:pelinSecim": { yuzler: { buyuk: { ad: "büyük", url: `https://x/medya/${YUZ}` } } }, "yp:ayar": { deneme: { kod: "6403", tavan: 3 } } }, site: true });
+  await o.env.KAYIT.put(`pelinmedya:${YUZ}`, JPEG(5000));
+  o.ozel(PATRON, `/start ${KOD}`); o.ozel(PATRON2, KOD); await o.tur(T0); o.g.length = 0;
+  o.kemalOzel(PATRON, `/start ${KOD_KEMAL}`); o.kemalUyelik(PATRON); await o.kemalTur(T0); o.kG.length = 0; // fotoğraf grubunun sahibi: PATRON (mağaza hesabı)
+  o.kemalFoto(KAMIL, "Code : 6403 / Size 44-46-48-50", T0 + 10); await o.kemalTur(T0 + 60); await o.tur(T0 + 70);
+  const kartlar = () => o.g.filter((x) => JSON.stringify(x.reply_markup || {}).includes("\"vk:"));
+  assert.equal(kartlar().length, 0, "beklemedeki modelin kartı gitti");
+  // taklit fal.ai (ücretli istek = POST)
+  const fal = { post: [], bitti: new Set() };
+  const getir = async (url, istek = {}) => {
+    const u = String(url);
+    if (u.startsWith("https://queue.fal.run/") && istek.method === "POST") { fal.post.push(u.slice(22)); const no = fal.post.length; return Response.json({ request_id: `r${no}`, status_url: `https://queue.fal.run/x/requests/r${no}/status`, response_url: `https://queue.fal.run/x/requests/r${no}` }); }
+    let m = /^https:\/\/queue\.fal\.run\/x\/requests\/r(\d+)\/status$/.exec(u);
+    if (m) return Response.json({ status: fal.bitti.has(Number(m[1])) ? "COMPLETED" : "IN_PROGRESS" });
+    m = /^https:\/\/queue\.fal\.run\/x\/requests\/r(\d+)$/.exec(u);
+    if (m) return Response.json(/veo/.test(fal.post[m[1] - 1]) ? { video: { url: `https://v3.fal.media/files/v${m[1]}.mp4` } } : { images: [{ url: `https://v3.fal.media/files/f${m[1]}.jpg` }] });
+    if (u.startsWith("https://v3.fal.media/files/")) return new Response(JPEG(3000 + fal.post.length));
+    return new Response("beklenmeyen", { status: 500 });
+  };
+  const pEnv = { DUZEN: "yeni", BOT_ADI: "pelin", KAYIT: o.env.KAYIT, STOK: o.env.STOK, FAL_KEY: "fal-gizli-anahtar-123456" };
+  const pelin = (t) => pelinIsleri(pEnv, t, { getir, baglanti: { manken: { buyuk: { hazir: true }, kucuk: { hazir: false } }, fal: { fiyatlar: null } } });
+  const ur = async () => (await yvOku(o.env, "yp:uretim"))["6403"], on = async () => ((await yvOku(o.env, "yp:onaylar")) || {})["6403"] || {};
+  // 1) askı fotoğrafları Venom'a gelir (mağaza hesabından); üçü tamamlanınca Pelin kartı hazırlar — ÜRETİM YOK
+  o.dosya.bayt = [...new Uint8Array(JPEG(1500))];
+  for (const a of ["ön", "arka", "detay"]) o.ozelFoto(PATRON, `6403 ${a}`);
+  await o.tur(T0 + 80); o.g.length = 0;
+  await pelin(T0 + 90);
+  assert.deepEqual([(await ur()).durum, fal.post.length, (await ur()).kart.deneme], ["kart", 0, true]);
+  // 2) Venom kartı Patron'un KENDİ hesabına götürür (mağaza hesabına değil): 2 senaryo + maliyet, üç düğme
+  await o.tur(T0 + 100);
+  const pk = o.g.filter((x) => x.metod === "sendMessage" && /^🎬 PELİN — ÜRETİM KARTI/.test(x.text));
+  assert.deepEqual(pk.map((x) => x.chat_id), [PATRON2.id]); assert.match(pk[0].text, /model 6403 \(DENEME\)[\s\S]*1\) Butik salon[\s\S]*2\) Açık teras[\s\S]*Toplam: en fazla 1,35 \$ \(üst sınır 3,00 \$\)/);
+  const oz = (await ur()).kart.ozet;
+  assert.deepEqual(pk[0].reply_markup.inline_keyboard.map((sr) => sr.map((b) => b.callback_data)), [[`vp:1:6403:${oz}`, `vp:2:6403:${oz}`], [`vp:x:6403:${oz}`]]);
+  assert.equal((await on()).kart.durum, "soruldu"); assert.equal(o.kv("yp:onaylar")["6403"].kart.durum, "soruldu", "Claude Code'un okuduğu kopya");
+  assert.ok((await o.defter()).some((x) => x.startsWith("6403: Pelin'in üretim kartı (Nora'nın 2 senaryosu + maliyet) Patron'a gitti (en fazla 1,35 $)")));
+  await o.tur(T0 + 110); await pelin(T0 + 115);
+  assert.equal(o.g.filter((x) => /PELİN — ÜRETİM KARTI/.test(x.text || "")).length, 1, "kart iki kez gitti"); assert.equal(fal.post.length, 0, "onay yokken üretildi");
+  // 3) kartı almayan hesap (mağaza), yabancı, eski özet ve geçersiz karar sayılmaz
+  o.dugme(PATRON, `vp:1:6403:${oz}`); o.dugme(YABANCI, `vp:1:6403:${oz}`); o.dugme(PATRON2, "vp:1:6403:aaaaaaaaaaaa"); o.dugme(PATRON2, `vp:d:6403:${oz}`);
+  await o.tur(T0 + 120); await pelin(T0 + 125);
+  assert.deepEqual([(await on()).kart.durum, fal.post.length], ["soruldu", 0]);
+  // 4) Patron 2. senaryoyu seçer → Pelin üretir (4 istek: ön, yan, arka, video); önizleme hazır olur
+  o.g.length = 0; o.dugme(PATRON2, `vp:2:6403:${oz}`); await o.tur(T0 + 130);
+  assert.deepEqual([(await on()).kart.durum, (await on()).kart.senaryo], ["onay", 2]);
+  assert.ok(o.g.some((x) => x.metod === "editMessageReplyMarkup" && x.reply_markup.inline_keyboard[0][0].text === "✅ 2. senaryo onaylandı — üretim başlıyor"));
+  assert.ok((await o.defter()).some((x) => x.startsWith("6403: Patron Pelin'in kartına bastı — 2. senaryo onaylandı — üretim başlıyor (en fazla 1,35 $)")));
+  o.dugme(PATRON2, `vp:1:6403:${oz}`); await o.tur(T0 + 135); assert.equal((await on()).kart.senaryo, 2, "ikinci basış kararı değiştirdi");
+  let t = T0 + 140;
+  for (let i = 1; i <= 4; i++) { await pelin(t += 60); fal.bitti.add(i); if (i === 2) fal.bitti.add(3); }
+  await pelin(t += 60); await pelin(t += 60);
+  assert.deepEqual([(await ur()).durum, fal.post.length, (await ur()).harcanan], ["onizleme", 4, 1.35]);
+  // 5) Venom önizlemeyi Patron'un hesabına götürür: 3 fotoğraf + video dosya olarak, altında kanala çıkacak yazı ve iki düğme
+  o.g.length = 0; await o.tur(t += 30);
+  const alb = o.g.filter((x) => x.metod === "sendMediaGroup");
+  assert.deepEqual(alb.map((x) => [x.chat_id, x.media.map((m) => m.type).join(",")]), [[PATRON2.id, "photo,photo,photo,video"]]); assert.equal(alb[0].f0, "dosya:3001");
+  const pv = o.g.filter((x) => x.metod === "sendMessage" && /^🎬 PELİN — ÖNİZLEME/.test(x.text));
+  const m0 = await yvOku(o.env, "yk:m:6403"), idx0 = await yvOku(o.env, "yk:modeller");
+  assert.equal(pv.length, 1); assert.ok(pv[0].text.includes(`Onaylarsanız kanala ve siteye bu çekimle ve şu yazıyla çıkar:\n\n${m0.yazi}`)); assert.match(pv[0].text, /3 fotoğraf \+ 1 video · harcanan en fazla 1,35 \$/);
+  const oz2 = (await ur()).onizleme.ozet;
+  assert.deepEqual(pv[0].reply_markup.inline_keyboard[0].map((b) => [b.text, b.callback_data]), [["✅ Onayla — kanala ve siteye", `vo:o:6403:${oz2}`], ["❌ Reddet", `vo:x:6403:${oz2}`]]);
+  assert.deepEqual([(await on()).onizleme.durum, (await on()).onizleme.yazi], ["soruldu", idx0["6403"].y]);
+  // onay gelmeden: Kemal çekimi almaz, kanala bir şey çıkmaz
+  await o.kemalTur(t += 30); await o.tur(t += 30);
+  assert.equal(o.kG.filter((x) => x.metod === "sendMediaGroup").length, 0); assert.equal((await yvOku(o.env, "yk:modeller"))["6403"].pl, undefined);
+  // 6) Patron önizlemeyi onaylar → Pelin "onaylı" der → Kemal çekimi fotoğraf grubuna yükler ve modelin fotoğraflarını onunla değiştirir
+  o.dugme(PATRON, `vo:o:6403:${oz2}`); await o.tur(t += 30); assert.equal((await on()).onizleme.durum, "soruldu", "kartı almayan hesap onayladı");
+  o.dugme(PATRON2, `vo:o:6403:${oz2}`); await o.tur(t += 30); assert.equal((await on()).onizleme.durum, "onay");
+  await o.kemalTur(t += 30); assert.equal((await yvOku(o.env, "yk:modeller"))["6403"].pl, undefined, "Pelin'in kaydı onaylı demeden alındı");
+  await pelin(t += 30); assert.equal((await ur()).durum, "onayli");
+  o.kG.length = 0; await o.kemalTur(t += 30);
+  const yuk = o.kG.filter((x) => x.metod === "sendMediaGroup" && x.chat_id === GRUP);
+  assert.equal(yuk.length, 1); assert.deepEqual([yuk[0].media.map((m) => m.type).join(","), yuk[0].media[0].caption, yuk[0].f3], ["photo,photo,photo,video", "6403 — Pelin'in onaylı çekimi (kanala ve siteye bu çıkar)", "dosya:3004"]);
+  const m1 = await yvOku(o.env, "yk:m:6403"), idx1 = await yvOku(o.env, "yk:modeller");
+  assert.deepEqual([m1.medya.map((x) => x[0]).join(""), m1.medyaAsil.length, m1.yazi === m0.yazi, idx1["6403"].pl, idx1["6403"].y === idx0["6403"].y], ["fffv", 1, true, `6403:${oz2}`, true]);
+  assert.ok((await o.defter("kemal")).some((x) => x.startsWith("6403: Pelin'in Patron onaylı çekimi kaynak oldu (4 medya gruba yüklendi; eski fotoğraflar kayıtta duruyor, yazı aynı)")));
+  // 7) Venom: önizleme onayı paylaşım onayıdır — mağazaya / Patron'a ikinci kart gitmez; Kemal kanala ve siteye çıkarır (beklemede olduğu halde)
+  o.g.length = 0; o.kG.length = 0;
+  for (let i = 0; i < 4; i++) { await o.kemalTur(t += 60); await o.tur(t += 10); }
+  assert.equal(kartlar().length, 0, "önizleme onayından sonra ikinci kart gitti");
+  assert.ok((await o.defter()).some((x) => x.startsWith("6403: Patron'un Pelin önizlemesindeki onayı paylaşım onayı sayıldı")));
+  const kanalda = o.kG.filter((x) => x.chat_id === KANAL && x.metod === "sendMediaGroup");
+  assert.equal(kanalda.length, 1); assert.deepEqual(kanalda[0].media.map((m) => m.type), ["photo", "photo", "photo", "video"]); assert.ok(kanalda[0].media.every((m) => /^K[FV]\d+$/.test(m.media)), "kanala Pelin çekimi dışında medya gitti");
+  const idx2 = await yvOku(o.env, "yk:modeller");
+  assert.ok(idx2["6403"].son > 0); assert.equal(o.siteListe().some((x) => x.kod === "6403"), true);
+  assert.ok((await o.defter()).some((x) => x.startsWith("6403 kanal paylaşımı kapıdan geçti (Kemal → t.me/volonte_official) — neden: Patron Pelin'in önizlemesini onayladı (kaynak: Pelin'in onaylı çekimi)")));
+  assert.equal((await yvOku(o.env, "yv:kartlar"))["6403"].pelin, `6403:${oz2}`);
+  assert.equal(fal.post.length, 4, "akış boyunca fazladan üretim isteği gitti");
 });

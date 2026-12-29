@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Pelin'i (volonte-pelin) Cloudflare'e yükler — YENİ DÜZEN (Patron, 29 Aralık 2026 gece; kitap kural 103): test → paket → yükleme → doğrulama → tur.
 #  • Yüklenen kod SADECE pelin-yeni.js'tir: eski Pelin kodu (eski Telegram botu, eski kişiler, eski marka yazıları, eski üretim akışı) pakette yoktur.
-#  • Pakette Telegram çağrısı, üretim çağrısı (fal.ai kuyruğu), yapay zekâ çağrısı ya da beklenmeyen bir adres varsa yükleme DURUR.
+#  • Pakette Telegram çağrısı, yapay zekâ çağrısı ya da beklenmeyen bir adres varsa yükleme DURUR.
+#  • ÜRETİM (Patron, 29 Aralık sabah): ücretli çağrı pakette TEK yerdedir (fal.ai kuyruğuna gönderme). Birden fazlaysa ya da başka bir
+#    adrese yazan çağrı varsa yükleme DURUR. O çağrı kodda üretim kapısının (Patron'un onayı + onaylanan tutar + para sınırları) arkasındadır.
 #    (Pelin'in kendi kodunda eski marka adı yoktur — test bakar. Ortak kitap okuyucusunun eski botlar için taşıdığı eski marka kararı
 #    yazısı pakette durur; Pelin onu kullanmaz.)
 #  • Gizli anahtarlar korunur; bu betik hiçbirini okumaz, yazmaz. Telegram bot anahtarı BAĞLANMAZ: Pelin'in kendi botu yoktur,
@@ -29,11 +31,18 @@ globalThis.fetch = eski;
 if (cagri) throw new Error("yeni düzen bağlı değilken iş yaptı");
 ' "$GECICI/pelin-yeni.mjs" || { rm -rf "$GECICI"; echo "PAKET TESTİ GEÇMEDİ"; exit 1; }
 rm -rf "$GECICI"
-# Pakette Telegram, üretim (fal.ai kuyruğu) ya da yapay zekâ çağrısı olmamalı. Dışarıya yazan (POST) çağrı olmamalı: tek POST, ortak
-# depoya (iç bağlantı "https://stok/") defter ve sorun bildirimi yazmaktır. Dış adresler sadece okunan üç adrestir.
-if grep -qiE "api\.telegram\.org|queue\.fal\.run|api\.anthropic\.com|api\.openai\.com|sendMessage|BOT_TOKEN" dist/pelin-yeni.js; then echo "PAKETTE TELEGRAM / ÜRETİM / YAPAY ZEKÂ ÇAĞRISI VAR — yüklenmedi"; exit 1; fi
-if grep -oE "fetch\(\"https://[^\"]+\",\{method:\"POST\"" dist/pelin-yeni.js | grep -v "https://stok/" | grep -q .; then echo "PAKETTE DIŞARIYA YAZAN ÇAĞRI VAR — yüklenmedi"; exit 1; fi
-if grep -oE "https://[a-zA-Z0-9.-]+" dist/pelin-yeni.js | sort -u | grep -vE "^https://(api\.fal\.ai|api\.higgsfield\.ai|stok|pelin)$" | grep -q .; then echo "PAKETTE BEKLENMEYEN ADRES VAR — yüklenmedi"; exit 1; fi
+# Pakette Telegram ya da yapay zekâ çağrısı olmamalı. Dışarıya yazan (POST) çağrı TEK olmalı: fal.ai kuyruğuna üretim isteği (falGonder).
+# Öteki POST'lar ortak depoya (iç bağlantı "https://stok…") defter, sorun ve kayıt yazmaktır. Dış adresler: okunan iki adres + fal.ai kuyruğu.
+if grep -qiE "api\.telegram\.org|api\.anthropic\.com|api\.openai\.com|sendMessage|BOT_TOKEN" dist/pelin-yeni.js; then echo "PAKETTE TELEGRAM / YAPAY ZEKÂ ÇAĞRISI VAR — yüklenmedi"; exit 1; fi
+python3 - <<'PY' || { echo "PAKETTE BEKLENMEYEN YAZAN ÇAĞRI VAR (ücretli çağrı tek olmalı) — yüklenmedi"; exit 1; }
+import re, sys
+k = open("dist/pelin-yeni.js", encoding="utf-8").read()
+dis = [k[max(0, m.start() - 60):m.start()] for m in re.finditer(r'method:\s*"POST"', k) if "https://stok" not in k[max(0, m.start() - 60):m.start()]]
+tamam = len(dis) == 1 and "c.getir(`${FAL_KUYRUK}${uc}`," in dis[0] and k.count("queue.fal.run/") == 1 and len(re.findall(r"falGonder\(", k)) == 2
+print("ücretli çağrı:", len(dis), "(tek olmalı)")
+sys.exit(0 if tamam else 1)
+PY
+if grep -oE "https://[a-zA-Z0-9.-]+" dist/pelin-yeni.js | sort -u | grep -vE "^https://(api\.fal\.ai|api\.higgsfield\.ai|queue\.fal\.run|stok|pelin)$" | grep -q .; then echo "PAKETTE BEKLENMEYEN ADRES VAR — yüklenmedi"; exit 1; fi
 HESAP=9b7e7d56c7c591fb6c69d2e372b04e27
 KV=cd4cd47b965142c6859bf702510166bb
 API=https://api.cloudflare.com/client/v4/accounts/$HESAP/workers/scripts/volonte-pelin

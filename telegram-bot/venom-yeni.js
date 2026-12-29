@@ -15,7 +15,7 @@
 //  • Telegram'ı kendisi yoklar (getUpdates); dışarıya açık adresi yoktur. Hedef SADECE tanınan Patron hesaplarıdır (en fazla 2).
 // Kimlikler depoda YOKTUR: Patron hesabı tek seferlik eşleşme koduyla tanınır (ortak depoda durur).
 import { duzenAcik, isKurali, isKapisi, defterKural, ACIK_BOTLAR, CALISAN_BOTLAR, EMIR_ISLERI, emirKurali, emirOku, emirGecerli, emirYedek, emirKapsar } from "./yeni-duzen.js";
-import { KARARLAR, ASKI_REHBERI, KAYNAK_ACILARI, KAYNAK_EN_AZ_KENAR, KAYNAK_EN_COK_BAYT, kaynakYazisi, kaynakEkle, kaynakDurumu, kaynakTamam, kaynakOzeti } from "./pelin-yeni.js";
+import { KARARLAR, ASKI_REHBERI, KAYNAK_ACILARI, KAYNAK_EN_AZ_KENAR, KAYNAK_EN_COK_BAYT, kaynakYazisi, kaynakEkle, kaynakDurumu, kaynakTamam, kaynakOzeti, isCoz } from "./pelin-yeni.js";
 import { kitapKesin, derslerOku } from "./kitap.js";
 import { kanalLint, dugmeDenetimi, kanalDugmeleri, albumNotu, modelYazisi, yaziOzeti, paylasimZamani, bugunNormal, geceModu, ozelModu, kartHedefi, paylasimKilidi, istGun, istSaat, KANAL_ADRESI, GUNLUK_HEDEF } from "./kanal-yazi.js";
 import { butceDurumu, bakiyeHatasi, bakiyeKaydi } from "./butce.js";
@@ -78,7 +78,7 @@ export async function venomIsKapisiYeni(env, g = {}, simdi = Math.floor(Date.now
     const onaylar = (await yvOku(env, "yv:onaylar", [])) || [];
     await yvYaz(env, "yv:onaylar", [...onaylar, { bot, is: k.is, kod, zaman: simdi }].slice(-200));
     if (k.is === "site_yeni_model") await defterKural(env, "venom", `${kod} ${g.duzeltme ? "site yazısı düzeltmesi" : "siteye giriş"} kapıdan geçti (Selin → site)`, { kod, neden: "Kamil onayladı, kanala çıktı; site yazısı alt yazının aynısı", kapi: k });
-    else await defterKural(env, "venom", `${kod} kanal paylaşımı kapıdan geçti (Kemal → ${KANAL_ADRESI})`, { kod, neden: "Kamil onayladı; yazı, düğmeler, kaynak, saat, sıra kurala uyuyor", kapi: k });
+    else await defterKural(env, "venom", `${kod} kanal paylaşımı kapıdan geçti (Kemal → ${KANAL_ADRESI})`, { kod, neden: `${g.kaynak === "pelin" ? "Patron Pelin'in önizlemesini onayladı (kaynak: Pelin'in onaylı çekimi)" : "Kamil onayladı"}; yazı, düğmeler, kaynak, saat, sıra kurala uyuyor`, kapi: k });
   }
   return { izin: true, kitap: k.surum, neden: "kurala uyuyor", sorunlar: [], an: simdi }; // an: Venom'un saati — Kemal paylaşımı BU saatle kaydeder (iki ayrı saat olmasın; ders 95)
 }
@@ -123,12 +123,11 @@ async function kanalDenetimi(env, g, kod, simdi) {
   const s = [], yazi = String(g.yazi || "");
   if (!/^\d{3,6}$/.test(kod || "")) return ["model kodu yok (kural 114)"];
   if (g.hedef !== KANAL_ADRESI) s.push(`hedef ${KANAL_ADRESI} değil (kural 113)`);
-  if (g.kaynak !== "grup") s.push("kaynak fotoğraf grubu değil (kural 114)");
+  if (g.kaynak !== "grup" && g.kaynak !== "pelin") s.push("kaynak fotoğraf grubu ya da Pelin'in onaylı çekimi değil (kural 114)");
   const kanal = await kvOku(env, "duzen:kanal", null), gece = geceModu(kanal, simdi) || ozelModu(kanal, simdi, kod); // özel liste: Patron'un seçtiği model hemen, kısa arayla
   const kilit = paylasimKilidi(kanal);
   if (!(kanal && kanal.acik === true)) s.push("kanal kapalı — Patron açmadı");
   if (kilit.dur) s.push("paylaşım durduruldu — Patron \"paylaşım başlasın\" demedi");
-  if (kod && kilit.beklet.has(kod)) s.push("model beklemede — Patron seçmedi");
   const lint = kanalLint(yazi, { kod, cumleSart: true });
   if (!lint.ok) s.push(...lint.sorunlar.map((x) => `alt yazı: ${x} (kural 117)`));
   // düğmeler sıra sıra gelir: [["yazı → adres"], ["yazı → adres", "yazı → adres"], ["yazı → adres"]]
@@ -136,6 +135,14 @@ async function kanalDenetimi(env, g, kod, simdi) {
   const dd = dugmeDenetimi(dugme, { kod });
   if (!dd.ok) s.push(...dd.sorunlar.map((x) => `${x} (kural 125)`));
   const m = await yvOku(env, `yk:m:${kod}`, null), idx = (await yvOku(env, "yk:modeller", {})) || {}, kd = (await yvOku(env, "yk:durum", null)) || {};
+  // Beklemedeki model çıkmaz; Patron'un önizlemede onayladığı Pelin çekimi (idx.pl) beklemeyi kaldırır.
+  if (kod && kilit.beklet.has(kod) && !(idx[kod] && idx[kod].pl)) s.push("model beklemede — Patron seçmedi");
+  // Kaynak "pelin" ise kayıt da öyle demeli: modelin medyası Patron'un önizlemede onayladığı çekim olmalı (kural 114).
+  if (g.kaynak === "pelin" || (idx[kod] && idx[kod].pl)) {
+    const po = (await yvOku(env, "yp:onaylar", {})) || {}, isler = Object.keys(po).filter((is) => isCoz(is).kod === kod && po[is].onizleme && po[is].onizleme.durum === "onay");
+    if (!(idx[kod] && idx[kod].pl && isler.length && idx[kod].pl === isler.map((is) => `${is}:${po[is].onizleme.ozet}`).sort().join(","))) s.push("Pelin çekimi Patron'un önizlemede onayladığı çekim değil (kural 114)");
+    else if (g.kaynak !== "pelin") s.push("modelin medyası Pelin çekimi ama kaynak öyle bildirilmedi (kural 114)");
+  }
   if (!m || !(m.medya || []).length || !idx[kod]) s.push("model kaydı yok — fotoğraf grubundan gelmemiş (kural 114)");
   else {
     if (Number(g.medya) !== m.medya.length) s.push("medya sayısı kayıtla tutmuyor (kural 114)");
@@ -669,9 +676,25 @@ async function onayKartlari(c) {
   // PAYLAŞIM KİLİDİ (Patron, 29 Aralık gece): durdurulmuşken onay kartı GİTMEZ; beklemeye alınan modele kart gitmez; durdurmadan önceki kart sayılmaz.
   const ayar = await kvOku(env, "duzen:kanal", null), kilit = paylasimKilidi(ayar);
   if (kilit.dur) return;
-  const aday = Object.keys(idx).filter((k) => idx[k].y && !idx[k].son && !idx[k].kme && !kilit.beklet.has(k)); // kme: modele yeni fotoğraf eklendi, Kemal kart medyasını bırakıyor
+  const aday = Object.keys(idx).filter((k) => idx[k].y && !idx[k].son && !idx[k].kme && (!kilit.beklet.has(k) || idx[k].pl)); // kme: modele yeni fotoğraf eklendi, Kemal kart medyasını bırakıyor
   if (!aday.length) return;
   const kartlar = (await yvOku(env, "yv:kartlar", {})) || {};
+  // PELİN ÇEKİMİ (Patron, 29 Aralık sabah: "önizleme → onayım → kanal ve site"): modelin medyası Patron'un önizlemede onayladığı Pelin çekimiyse
+  // ve yazı önizlemede gösterilen yazıyla aynıysa, o onay paylaşım onayıdır — ikinci kart gitmez. Yazı sonradan değiştiyse olağan kart gider.
+  if (aday.some((k) => idx[k].pl)) {
+    const po = (await yvOku(env, "yp:onaylar", {})) || {};
+    let sayildi = false;
+    for (const k of aday.filter((x) => idx[x].pl)) {
+      if (kartlar[k] && kartlar[k].ozet === idx[k].y && (kartlar[k].zaman || 0) >= Math.max(idx[k].g || 0, kilit.onayBasi)) continue;
+      const isler = Object.keys(po).filter((is) => isCoz(is).kod === k && po[is].onizleme && po[is].onizleme.durum === "onay");
+      if (!isler.length || idx[k].pl !== isler.map((is) => `${is}:${po[is].onizleme.ozet}`).sort().join(",") || !isler.every((is) => po[is].onizleme.yazi === idx[k].y)) continue;
+      const kapi = await isKapisi(env, "venom", "onay_karti", { kod: k, simdi: an });
+      if (!kapi.izin) break;
+      kartlar[k] = { durum: "onay", ozet: idx[k].y, zaman: an, karar: an, kim: po[isler[0]].onizleme.kim || "Patron", pelin: idx[k].pl }; sayildi = true;
+      await defterKural(env, "venom", `${k}: Patron'un Pelin önizlemesindeki onayı paylaşım onayı sayıldı — ikinci kart gitmedi, paylaşım sırasına girdi`, { kod: k, neden: "Patron: önizleme → onayım → kanal ve site", kapi });
+    }
+    if (sayildi) await yvYaz(env, "yv:kartlar", kartlar);
+  }
   const guncel = (k) => Boolean(kartlar[k] && kartlar[k].ozet === idx[k].y && (kartlar[k].zaman || 0) >= Math.max(idx[k].g || 0, kilit.onayBasi)); // yazı değiştiyse / model yeniden atıldıysa / paylaşım durdurulduysa eski kart sayılmaz
   const ayniyle = (k) => guncel(k) && kartlar[k].durum === "yeni" && idx[k].yr === idx[k].y; // Kemal yeni cümle yazamadı: kart aynı yazıyla yeniden gider
   const sira = aday.filter((k) => (!guncel(k) || ayniyle(k)) && !(kartlar[k] && kartlar[k].hataOzet === idx[k].y && an - kartlar[k].hata < 300 && an >= kartlar[k].hata)).sort((a, b) => idx[a].geldi - idx[b].geldi || a.localeCompare(b));
@@ -787,6 +810,93 @@ async function kartKarari(c, q, karar, kod, ozet) {
 }
 
 // =====================================================================================================================
+// PELİN'İN KARTLARI (Patron, 29 Aralık sabah: "kartların Venom'la bana gelmesi … önizleme" — kural 103)
+// Pelin'in kendi botu yoktur: üretim kartını (Nora'nın 2 senaryosu + maliyet) ve önizlemeyi (3 fotoğraf + video + kanala çıkacak yazı)
+// Patron'a Venom götürür. Üretim ve yayın Patron'un kararıdır: kart Patron'un kendi hesabına gider (fotoğraf grubunun sahibi olmayan
+// tanınan hesap; öyle bir hesap yoksa eldeki hesap). Karar ortak depoda "yp:onaylar"a yazılır; Pelin oradan okur.
+//  yp:onaylar: { <iş>: { kart: { ozet, durum: soruldu | onay | red, senaryo, kim, zaman, karar, mesajlar }, onizleme: { ozet, durum, yazi, … } } }
+// Yapay zekâ YOK (0 $). Venom üretim çağrısı yapmaz.
+// =====================================================================================================================
+const pelinAlicilar = (c, kk) => { const magaza = kk.grup && kk.grup.ekleyen, o = patronlar(c).filter((x) => String(x) !== String(magaza)); return o.length ? o : patronlar(c).slice(0, 1); };
+const pkKlavye = (is, k) => ({ inline_keyboard: k.devam ? [[{ text: "✅ Devam et", callback_data: `vp:d:${is}:${k.ozet}` }, { text: "❌ Vazgeç", callback_data: `vp:x:${is}:${k.ozet}` }]] : [[{ text: "✅ 1. senaryo — üret", callback_data: `vp:1:${is}:${k.ozet}` }, { text: "✅ 2. senaryo — üret", callback_data: `vp:2:${is}:${k.ozet}` }], [{ text: "❌ Vazgeç", callback_data: `vp:x:${is}:${k.ozet}` }]] });
+const poKlavye = (is, ozet) => ({ inline_keyboard: [[{ text: "✅ Onayla — kanala ve siteye", callback_data: `vo:o:${is}:${ozet}` }, { text: "❌ Reddet", callback_data: `vo:x:${is}:${ozet}` }]] });
+const pSonuc = (yazi) => ({ inline_keyboard: [[{ text: yazi, callback_data: "vk:-" }]] });
+const PELIN_TUR = 2;
+async function pelinKartlari(c) {
+  const env = c.env, an = c.an();
+  const uretim = (await yvOku(env, "yp:uretim", {})) || {}, bekleyen = Object.keys(uretim).filter((is) => ["kart", "onizleme"].includes(uretim[is].durum));
+  if (!bekleyen.length) return;
+  const onaylar = (await yvOku(env, "yp:onaylar", {})) || {}, kk = (await yvOku(env, "yk:kimlik", null)) || {}, kime = pelinAlicilar(c, kk);
+  if (!kime.length) return;
+  const kapat = async (eski) => { for (const [h, no] of Object.entries((eski && eski.mesajlar) || {})) if (no) await tg(c, "editMessageReplyMarkup", { chat_id: patronlar(c).find((x) => String(x) === h) || h, message_id: no, reply_markup: pSonuc("⛔ Eski kart — yenisi aşağıda") }).catch(() => null); };
+  let degisti = false, n = 0;
+  for (const is of bekleyen) {
+    if (n >= PELIN_TUR || c.gonderim >= TUR_GONDERIM - 8) break;
+    const u = uretim[is], o = (onaylar[is] = onaylar[is] || {}), { kod } = isCoz(is);
+    if (!kod) continue;
+    if (u.durum === "kart" && u.kart && !(o.kart && o.kart.ozet === u.kart.ozet)) { // ÜRETİM KARTI: Nora'nın 2 senaryosu + maliyet
+      const kapi = await isKapisi(env, "venom", "onay_karti", { kod, simdi: an });
+      if (!kapi.izin) return;
+      const mesajlar = {};
+      for (const h of kime) { const r = await yaz(c, h, u.kart.yazi, { reply_markup: pkKlavye(is, u.kart) }); if (r.ok) mesajlar[String(h)] = r.result.message_id; else c.hata = `Pelin kartı gitmedi: ${String(r.description || "").slice(0, 80)}`; }
+      n++;
+      if (!Object.keys(mesajlar).length) continue;
+      if (o.kart && o.kart.durum === "soruldu") await kapat(o.kart);
+      o.kart = { ozet: u.kart.ozet, durum: "soruldu", zaman: an, mesajlar, tutar: u.kart.tutar, ...(u.kart.devam ? { devam: true } : {}) }; degisti = true;
+      await defterKural(env, "venom", `${is}: Pelin'in ${u.kart.devam ? "\"devam edeyim mi\" kartı" : "üretim kartı (Nora'nın 2 senaryosu + maliyet)"} Patron'a gitti (en fazla ${para(u.kart.tutar)})`, { kod, neden: "üretim Patron'un onayına bağlı; onay gelmeden üretim yok", kapi });
+    }
+    if (u.durum === "onizleme" && u.onizleme && !(o.onizleme && o.onizleme.ozet === u.onizleme.ozet)) { // ÖNİZLEME: çıktılar + kanala çıkacak yazı
+      const kapi = await isKapisi(env, "venom", "onay_karti", { kod, simdi: an });
+      if (!kapi.izin) return;
+      const dosyalar = [];
+      for (const x of u.cikti || []) { const bayt = await env.KAYIT.get(`yp:cikti:${is}:${x.ad}`, "arrayBuffer").catch(() => null); if (bayt) dosyalar.push({ tur: x.tur === "v" ? "video" : "photo", bayt }); }
+      if (!dosyalar.length || dosyalar.length !== (u.cikti || []).length) { c.hata = `${is}: önizleme dosyaları kayıtta eksik`; continue; }
+      const m = await yvOku(env, `yk:m:${kod}`, null), idx = (await yvOku(env, "yk:modeller", {})) || {};
+      const yazi = [`🎬 PELİN — ÖNİZLEME · model ${kod}${isCoz(is).renk ? ` · renk ${isCoz(is).renk.replace(/_/g, " ")}` : ""}`, `${dosyalar.filter((d) => d.tur === "photo").length} fotoğraf + ${dosyalar.filter((d) => d.tur === "video").length} video · harcanan en fazla ${para(u.harcanan)}`,
+        ...(m && m.yazi && idx[kod] && !idx[kod].son ? ["Onaylarsanız kanala ve siteye bu çekimle ve şu yazıyla çıkar:", "", m.yazi] : ["Bu model fotoğraf grubunda paylaşılmaya hazır değil: onaylasanız da kanala kendiliğinden çıkmaz."])].join("\n");
+      const mesajlar = {};
+      let kimlik = null;
+      for (const h of kime) {
+        const r = await tgDosya(c, "sendMediaGroup", h, { media: dosyalar.map((d, i) => ({ type: d.tur, media: kimlik ? kimlik[i] : `attach://f${i}` })) }, kimlik ? [] : dosyalar.map((d, i) => ({ ad: `f${i}`, tur: d.tur, bayt: d.bayt })));
+        if (!r.ok) { c.hata = `${is}: önizleme gitmedi: ${String(r.description || "").slice(0, 80)}`; continue; }
+        const k2 = [].concat(r.result || []).map((x) => (x && x.video ? x.video.file_id : x && Array.isArray(x.photo) && x.photo.length ? x.photo[x.photo.length - 1].file_id : null));
+        if (!kimlik && k2.length === dosyalar.length && k2.every(Boolean)) kimlik = k2; // ikinci hesaba dosya kimliğiyle gider (yeniden yüklenmez)
+        const t = await yaz(c, h, yazi, { parse_mode: "HTML", reply_markup: poKlavye(is, u.onizleme.ozet) });
+        if (t.ok) mesajlar[String(h)] = t.result.message_id;
+      }
+      n++;
+      if (!Object.keys(mesajlar).length) continue;
+      if (o.onizleme && o.onizleme.durum === "soruldu") await kapat(o.onizleme);
+      o.onizleme = { ozet: u.onizleme.ozet, durum: "soruldu", zaman: an, mesajlar, yazi: (idx[kod] && idx[kod].y) || null }; degisti = true;
+      await defterKural(env, "venom", `${is}: Pelin'in önizlemesi Patron'a gitti (${dosyalar.length} dosya; harcanan en fazla ${para(u.harcanan)})`, { kod, neden: "önizleme onaylanmadan kanala ve siteye çıkmaz", kapi });
+    }
+  }
+  if (degisti) { await yvYaz(env, "yp:onaylar", onaylar); await env.KAYIT.put("yp:onaylar", JSON.stringify(onaylar)).catch(() => null); }
+}
+// Patron Pelin kartına / önizlemesine bastı. Sadece kartın gittiği hesap karar verebilir; eski kart sayılmaz.
+// tur: "kart" (karar: "1" | "2" senaryo, "d" devam, "x" vazgeç) · "onizleme" (karar: "o" onay, "x" ret)
+async function pelinKarari(c, q, tur, karar, is, ozet) {
+  const env = c.env, an = c.an(), { kod } = isCoz(is);
+  const cevap = (text) => tg(c, "answerCallbackQuery", { callback_query_id: q.id, ...(text ? { text } : {}) });
+  const onaylar = (await yvOku(env, "yp:onaylar", {})) || {}, o = onaylar[is] && onaylar[is][tur], u = ((await yvOku(env, "yp:uretim", {})) || {})[is];
+  if (!q.from || !patronMu(c, q.from.id) || !o || !Object.keys(o.mesajlar || {}).includes(String(q.from.id))) return cevap("");
+  const gecerliKarar = tur === "kart" ? (u && u.kart && u.kart.devam ? ["d", "x"] : ["1", "2", "x"]) : ["o", "x"];
+  const guncel = u && (tur === "kart" ? u.durum === "kart" && u.kart && u.kart.ozet === ozet : u.durum === "onizleme" && u.onizleme && u.onizleme.ozet === ozet);
+  if (o.ozet !== ozet || !guncel || !gecerliKarar.includes(karar)) return cevap("Bu kart eski; geçerli değil.");
+  if (o.durum !== "soruldu") return cevap(o.durum === "onay" ? "Zaten onaylandı." : "Zaten vazgeçildi.");
+  if (await durdurulduMu(env, "pelin")) return cevap("Pelin durduruldu; karar kaydedilmedi.");
+  const kapi = await isKapisi(env, "venom", "onay_karti", { kod, simdi: an });
+  if (!kapi.izin) return cevap("Şu an kayda geçiremiyorum.");
+  o.durum = karar === "x" ? "red" : "onay"; o.karar = an; o.kim = kisiAdi(q.from);
+  if (karar === "1" || karar === "2") o.senaryo = Number(karar);
+  await yvYaz(env, "yp:onaylar", onaylar); await env.KAYIT.put("yp:onaylar", JSON.stringify(onaylar)).catch(() => null);
+  const sonuc = tur === "kart" ? (karar === "x" ? "❌ Vazgeçildi — üretim yok" : karar === "d" ? "✅ Devam — kalan adımlar gönderilecek" : `✅ ${karar}. senaryo onaylandı — üretim başlıyor`) : karar === "o" ? "✅ Onaylandı — kanala ve siteye" : "❌ Reddedildi — çıkmayacak";
+  await cevap(`${is}: ${sonuc.replace(/^\S+ /, "")}`);
+  for (const [h, no] of Object.entries(o.mesajlar || {})) if (no) await tg(c, "editMessageReplyMarkup", { chat_id: patronlar(c).find((x) => String(x) === h) || h, message_id: no, reply_markup: pSonuc(String(h) === String(q.from.id) ? sonuc : `${sonuc} (öbür hesaptan)`) }).catch(() => null);
+  await defterKural(env, "venom", `${is}: Patron Pelin'in ${tur === "kart" ? "kartına" : "önizlemesine"} bastı — ${sonuc.replace(/^\S+ /, "")}${tur === "kart" && karar !== "x" ? ` (en fazla ${para(o.tutar)})` : ""}`, { kod, neden: "üretim ve yayın Patron'un kararı", kapi });
+}
+
+// =====================================================================================================================
 // PELİN'İN KAYNAĞI: askı fotoğrafı (Patron, 29 Aralık gece — kural 103)
 // =====================================================================================================================
 // Tanınan hesap Venom'a ÖZELDEN fotoğraf atar; yazısında kod + açı vardır ("5079 ön"). Venom fotoğrafı indirir, ortak kayda bırakır
@@ -810,7 +920,7 @@ async function askiFotosu(c, m, metin) {
       : y.neden === "aci" ? `${y.kod}: bu fotoğrafı alamadım, açı yazılmamış (ön, arka ya da detay).` : `${y.kod}: bu fotoğrafı alamadım, yazısında birden fazla açı var. Her fotoğrafta tek açı olur (ön, arka ya da detay).`;
     return cevap(`${neden}\n${ASKI_ORNEK}`);
   }
-  const ad = KAYNAK_ACILARI[y.aci];
+  const ad = `${y.renk ? `${y.renk.replace(/_/g, " ")} · ` : ""}${KAYNAK_ACILARI[y.aci]}`;
   if (belge) return cevap(`${y.kod} · ${ad}: alamadım — fotoğraf dosya olarak gönderilmiş. Fotoğraf olarak (sıkıştırılmış) yeniden gönderin.`);
   if (await durdurulduMu(env, "pelin")) return cevap(`${y.kod} · ${ad}: alınmadı — Pelin durduruldu.`);
   const kapi = await isKapisi(env, "pelin", "pelin_uretimi", { kod: y.kod, simdi: an }); // OKUMADAN İŞ YOK: Pelin kitapta kapalıysa fotoğraf alınmaz
@@ -819,8 +929,8 @@ async function askiFotosu(c, m, metin) {
   if (Math.max(p.width || 0, p.height || 0) < KAYNAK_EN_AZ_KENAR) return cevap(`${y.kod} · ${ad}: alınmadı — fotoğraf küçük (${p.width || 0}×${p.height || 0}). Net ve boydan çekip yeniden gönderin; ekran görüntüsü ve videodan alınmış görüntü olmaz.`);
   const d = await tgIndir(c, p.file_id);
   if (!d.ok || !fotoMu(d.bayt)) { c.hata = `askı fotoğrafı indirilemedi: ${d.ok ? "dosya fotoğraf değil" : d.neden}`; return cevap(`${y.kod} · ${ad}: fotoğrafı indiremedim. Bir kez daha gönderin.`); }
-  await env.KAYIT.put(`yp:kaynak:${y.kod}:${y.aci}`, d.bayt);
-  const s = kaynakEkle((await yvOku(env, "yp:isler", {})) || {}, { kod: y.kod, aci: y.aci, zaman: an, boyut: d.bayt.byteLength, en: p.width || 0, boy: p.height || 0 });
+  await env.KAYIT.put(`yp:kaynak:${y.is}:${y.aci}`, d.bayt); // iş adı: kod ya da kod-renk (her renk ayrı iştir)
+  const s = kaynakEkle((await yvOku(env, "yp:isler", {})) || {}, { kod: y.is, aci: y.aci, zaman: an, boyut: d.bayt.byteLength, en: p.width || 0, boy: p.height || 0 });
   await yvYaz(env, "yp:isler", s.isler);
   await env.KAYIT.put("yp:isler", JSON.stringify(s.isler)).catch(() => null); // kopya: Pelin ve Claude Code buradan okur
   await defterKural(env, "venom", `${y.kod} askı fotoğrafı alındı (${ad}${s.yenilendi ? ", öncekinin yerine" : ""}) — Pelin'in kaydına bırakıldı (${kaynakDurumu(s.kaynak)})`, { kod: y.kod, neden: "kaynak: kod + açı yazılı askı fotoğrafı", kapi });
@@ -836,6 +946,8 @@ async function guncelleme(c, u) {
     const q = u.callback_query, veri = String(q.data || "");
     const mk = /^vk:([oxy]):(\d{3,6}):([a-z0-9]{4,30})$/.exec(veri);
     if (mk) return kartKarari(c, q, mk[1], mk[2], mk[3]);
+    const mp = /^v([po]):([12dxo]):(\d{3,6}(?:-[a-z_]{2,24})?):([a-f0-9]{6,16})$/.exec(veri);
+    if (mp) return pelinKarari(c, q, mp[1] === "p" ? "kart" : "onizleme", mp[2], mp[3], mp[4]);
     await tg(c, "answerCallbackQuery", { callback_query_id: q.id });
     if (!q.from || !patronMu(c, q.from.id)) return;
     const m = /^vy:devam:(\d{4}-\d{2}-\d{2})$/.exec(veri), gun = m ? (await harcamaOku(c)).gun : istGun(c.an());
@@ -910,7 +1022,7 @@ async function tur(env, an, kapi, kitap, yoklamaSn) {
     // onay kartlarının özeti (Claude Code buradan okur): paylaşılmamış modellerin kartı hangi durumda
     const kIdx = (await yvOku(env, "yk:modeller", {}).catch(() => null)) || {}, kKart = (await yvOku(env, "yv:kartlar", {}).catch(() => null)) || {}, kartlar = {};
     const kKilit = paylasimKilidi(await kvOku(env, "duzen:kanal", null).catch(() => null));
-    for (const x of Object.keys(kIdx).filter((y) => !kIdx[y].son && kIdx[y].y).slice(-30)) kartlar[x] = kKilit.beklet.has(x) ? "beklemede" : kKart[x] && kKart[x].ozet === kIdx[x].y && (kKart[x].zaman || 0) >= Math.max(kIdx[x].g || 0, kKilit.onayBasi) ? `${kKart[x].durum}${kKart[x].yeni ? ` (yeni yazı ${kKart[x].yeni})` : ""}` : "kart bekliyor";
+    for (const x of Object.keys(kIdx).filter((y) => !kIdx[y].son && kIdx[y].y).slice(-30)) kartlar[x] = kKilit.beklet.has(x) && !kIdx[x].pl ? "beklemede" : kKart[x] && kKart[x].ozet === kIdx[x].y && (kKart[x].zaman || 0) >= Math.max(kIdx[x].g || 0, kKilit.onayBasi) ? `${kKart[x].durum}${kKart[x].yeni ? ` (yeni yazı ${kKart[x].yeni})` : ""}` : "kart bekliyor";
     return nabiz(env, an(), { kartlar, sonKart: c.sonKart || (d.sonKart || null), durum, bot: d.bot ? d.bot.kullanici : null, kitap: kapi.surum, patron: (k.patron || []).length, kart: kKilit.dur ? "durduruldu (Patron)" : kartHazir, yapayZeka: claudeVar(env) ? "bağlı" : "bağlı değil", bekleyen: (d.bekleyen || []).length, acikSorun: acikSorunlar(sorunlar).length, harcama: d.harcama || null, rapor: d.rapor || null, hata: c.hata, reddedilen: c.reddedilen.length });
   };
   if (!d.bot || an() - d.bot.zaman > 6 * 3600) {
@@ -923,7 +1035,7 @@ async function tur(env, an, kapi, kitap, yoklamaSn) {
     await yaz(c, d.islenen.chat, "Son mesajına cevap veremedim (teknik hata, kayda geçti). Bir kez daha yaz.");
     d.islenen = null; c.degisti = true; await kaydet();
   }
-  const adimlar = [["onay kartları", () => onayKartlari(c)], ["sorunlar", () => sorunKuyrugu(c)], ["harcama", () => harcamaBekcisi(c)], ["sabah raporu", () => sabahRaporu(c)], ["deneme", () => denemeSorusu(c)]];
+  const adimlar = [["onay kartları", () => onayKartlari(c)], ["Pelin kartları", () => pelinKartlari(c)], ["sorunlar", () => sorunKuyrugu(c)], ["harcama", () => harcamaBekcisi(c)], ["sabah raporu", () => sabahRaporu(c)], ["deneme", () => denemeSorusu(c)]];
   for (const [ad, adim] of adimlar) { try { await adim(); } catch (e) { c.hata = `${ad}: ${hataYazisi(e)}`; } }
   await kaydet();
   const bitis = Date.now() + Math.max(0, yoklamaSn) * 1000;

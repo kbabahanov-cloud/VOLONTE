@@ -3,8 +3,10 @@
 //  • Telegram YOK: Pelin'in kendi botu yoktur; durumunu ortak kayda yazar, Venom oradan okur ve kartları Venom götürür.
 //  • PelinDO: eski Pelin'in deposu (eski beyin). Sınıf yerinde durur ki depo SİLİNMESİN; tek yolu vardır ve o da sadece OKUR
 //    (kayıt adlarının sayımı + onaylı seçim / ayar / öğrenme kayıtları). Yazma ve silme yolu yoktur.
-//  • fetch: 404 (dışarıya açık adres yok). scheduled: bağlantı kontrolü (sadece okur, 0 $) ve nabız. Üretim çağrısı yoktur.
+//  • fetch: 404 (dışarıya açık adres yok). scheduled: bağlantı kontrolü (sadece okur, 0 $), üretim akışı (pelin-uretim.js: kart → Patron
+//    onayı → üretim → önizleme; ücretli çağrı sadece orada ve sadece Patron'un onayıyla) ve nabız.
 import { pelinZamanli } from "./pelin-yeni.js";
+import { pelinIsleri } from "./pelin-uretim.js";
 
 const ESKI_OKUNUR = ["pelin:secim", "pelin:ayar", "pelin:ogrenme", "pelin:beyin", "pelin:sablonlar"];
 export class PelinDO {
@@ -29,5 +31,5 @@ const eskiBeyin = async (env) => (await env.PELIN.get(env.PELIN.idFromName("peli
 
 export default {
   async fetch() { return new Response("kapalı", { status: 404 }); },
-  async scheduled(olay, env) { await pelinZamanli(env, undefined, { eskiBeyin: env.PELIN ? () => eskiBeyin(env) : null }); },
+  async scheduled(olay, env) { await pelinZamanli(env, undefined, { eskiBeyin: env.PELIN ? () => eskiBeyin(env) : null, uretim: pelinIsleri }); },
 };
